@@ -1,0 +1,7 @@
+/target
+*.o
+*.obj
+*.exe
+*.pdb
+.vscode/
+.idea/

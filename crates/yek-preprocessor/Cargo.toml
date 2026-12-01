@@ -1,0 +1,11 @@
+[package]
+name = "yek-preprocessor"
+description = "YEKCompiler: C17 preprocessor: includes, macros, conditional compilation. (Sprint 00-30)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

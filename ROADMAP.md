@@ -1,0 +1,66 @@
+# Roadmap
+
+Only the active sprint is developed. Each sprint ends with a review; the next sprint starts only after approval.
+Status legend: DONE (verified), ACTIVE, PLANNED.
+
+## V1: LLVM backend (Sprints 00-01 .. 00-40)
+| # | Sprint | Status |
+|---|---|---|
+| 01 | Project foundation and architecture | ACTIVE (awaiting approval) |
+| 02 | C grammar and scope (documented C17 subset) | PLANNED |
+| 03 | Token system | PLANNED |
+| 04 | Lexer | PLANNED |
+| 05 | Diagnostics | PLANNED |
+| 06 | AST | PLANNED |
+| 07 | Expression parser | PLANNED |
+| 08 | Declaration parser | PLANNED |
+| 09 | Statement parser | PLANNED |
+| 10 | Loop parser | PLANNED |
+| 11 | Function parser | PLANNED |
+| 12 | Symbol table | PLANNED |
+| 13 | Scope management | PLANNED |
+| 14 | Type system | PLANNED |
+| 15 | Type checking | PLANNED |
+| 16 | Function semantics | PLANNED |
+| 17 | Semantic diagnostics | PLANNED |
+| 18 | YEK IR | PLANNED |
+| 19 | IR lowering | PLANNED |
+| 20 | Control-flow graph | PLANNED |
+| 21 | IR verifier | PLANNED |
+| 22 | Constant folding | PLANNED |
+| 23 | Constant propagation | PLANNED |
+| 24 | Dead code elimination | PLANNED |
+| 25 | LLVM integration | PLANNED |
+| 26 | LLVM code generation | PLANNED |
+| 27 | Linker integration | PLANNED |
+| 28 | Arrays and pointers | PLANNED |
+| 29 | Structs and global variables | PLANNED |
+| 30 | Preprocessor | PLANNED |
+| 31 | C standard library integration | PLANNED |
+| 32 | Multiple translation units | PLANNED |
+| 33 | Differential testing | PLANNED |
+| 34 | Fuzz testing | PLANNED |
+| 35 | Benchmarks | PLANNED |
+| 36 | ARM64 and x86-64 validation | PLANNED |
+| 37 | CLI and packaging | PLANNED |
+| 38 | Documentation | PLANNED |
+| 39 | Regression and stabilization | PLANNED |
+| 40 | V1 release (1.0.0) | PLANNED |
+
+## V2: Native backend (Sprints 01-01 .. 01-22)
+SSA, dominator tree, data-flow and liveness analysis, instruction selection, register allocation and spilling,
+stack frames, x86-64 assembly/ABI/encoding, ELF, PE/COFF, ARM64 backend and ABI, Mach-O, native backend testing,
+LLVM comparison, performance work, V2 release.
+
+## V3: Optimization and systems (Sprints 02-01 .. 02-22)
+Pass manager, CSE, GVN, alias analysis, inlining, tail calls, LICM, loop unrolling, strength reduction,
+instruction scheduling, SIMD, interprocedural analysis, LTO, PGO, parallel and incremental compilation, DWARF,
+freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3 release.
+
+## Sprint 00-01 acceptance criteria
+- [x] Workspace layout, module boundaries and dependency rules documented
+- [x] `yekc --help` / `--version` work, with defined exit codes
+- [x] README, ROADMAP, ADRs, CONTRIBUTING, LICENSE
+- [x] CI workflow (Linux, Windows, macOS) written
+- [ ] Verified locally: fmt, clippy, tests (see sprint report)
+- [ ] CI verified on GitHub (requires push, which needs approval)

@@ -1,0 +1,11 @@
+[package]
+name = "yek-backend"
+description = "YEKCompiler: Backend abstraction and the LLVM backend (V1); native backends later (V2). (Sprints 00-25..00-27)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

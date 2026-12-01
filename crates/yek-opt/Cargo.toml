@@ -1,0 +1,11 @@
+[package]
+name = "yek-opt"
+description = "YEKCompiler: IR optimization passes: constant folding/propagation, DCE. (Sprints 00-22..00-24)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

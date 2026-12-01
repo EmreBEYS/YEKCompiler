@@ -1,0 +1,11 @@
+[package]
+name = "yek-lexer"
+description = "YEKCompiler: Token definitions and the lexer. (Sprints 00-03, 00-04)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

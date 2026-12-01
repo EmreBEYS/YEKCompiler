@@ -1,0 +1,11 @@
+[package]
+name = "yek-ir"
+description = "YEKCompiler: YEK IR: instruction set, CFG, lowering from AST, verifier. (Sprints 00-18..00-21)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true

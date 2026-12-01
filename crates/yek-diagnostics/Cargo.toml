@@ -1,0 +1,11 @@
+[package]
+name = "yek-diagnostics"
+description = "YEKCompiler: Source spans, severity levels and diagnostic rendering shared by all stages. (Sprint 00-05)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
