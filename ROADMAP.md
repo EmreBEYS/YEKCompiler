@@ -6,8 +6,8 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 ## V1: LLVM backend (Sprints 00-01 .. 00-40)
 | # | Sprint | Status |
 |---|---|---|
-| 01 | Project foundation and architecture | ACTIVE (awaiting approval) |
-| 02 | C grammar and scope (documented C17 subset) | PLANNED |
+| 01 | Project foundation and architecture | DONE locally (GitHub CI run not yet verified) |
+| 02 | C grammar and scope (documented C17 subset) | ACTIVE (awaiting approval) |
 | 03 | Token system | PLANNED |
 | 04 | Lexer | PLANNED |
 | 05 | Diagnostics | PLANNED |
@@ -62,5 +62,22 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [x] `yekc --help` / `--version` work, with defined exit codes
 - [x] README, ROADMAP, ADRs, CONTRIBUTING, LICENSE
 - [x] CI workflow (Linux, Windows, macOS) written
-- [ ] Verified locally: fmt, clippy, tests (see sprint report)
+- [x] Verified locally: fmt, clippy, tests
 - [ ] CI verified on GitHub (requires push, which needs approval)
+
+## Sprint 00-02 acceptance criteria
+- [x] Feature matrix with stable IDs, IN/OUT scope and target sprints: [docs/c-subset.md](docs/c-subset.md)
+- [x] EBNF grammar of the subset, precedence table, known ambiguities: [docs/grammar.md](docs/grammar.md)
+- [x] Implementation-defined choices fixed (data models, `char` signedness)
+- [x] ADR-0006 records the scope decisions and exclusions
+- [x] Docs consistency tests (`crates/yekc/tests/docs.rs`): table format, unique IDs, no premature DONE,
+      grammar references defined and reachable
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub (requires push)
+- [ ] Maintainer approval of open decisions below
+
+### Open decisions for the maintainer (change them before approving if you disagree)
+1. V1 is integer-only (no `float`/`double`). Floating point has no sprint; add one or accept the limit.
+2. `switch` and `goto` are OUT of V1.
+3. `char` is signed on every target.
+4. Function pointers, `union`, bit-fields, `#`/`##` are OUT of V1.
