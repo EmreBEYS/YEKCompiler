@@ -3,8 +3,9 @@
 An open-source, ahead-of-time compiler for a documented subset of **C17**, written in Rust.
 CLI: `yekc`. License: MIT.
 
-> **Status: Sprint 00-01 (foundation).** `yekc` cannot compile anything yet. Only `--help` and
+> **Status: Sprint 00-02 (C subset specification).** `yekc` cannot compile anything yet. Only `--help` and
 > `--version` work. No C feature is supported, and no compatibility with GCC/Clang is claimed.
+> The planned language scope is in [docs/c-subset.md](docs/c-subset.md) and [docs/grammar.md](docs/grammar.md).
 
 ## Goals
 - Not a new language: we implement existing C (starting with a documented C17 subset).
@@ -18,7 +19,8 @@ CLI: `yekc`. License: MIT.
 C source -> Preprocessor -> Lexer -> Parser -> AST -> Semantic Analyzer
          -> YEK IR -> Optimizer -> Backend -> Object file -> Linker -> Executable
 ```
-See [docs/architecture.md](docs/architecture.md), [ROADMAP.md](ROADMAP.md) and [docs/adr](docs/adr).
+See [docs/architecture.md](docs/architecture.md), [ROADMAP.md](ROADMAP.md), [docs/c-subset.md](docs/c-subset.md),
+[docs/grammar.md](docs/grammar.md) and [docs/adr](docs/adr).
 
 ## Build and test
 Requires the Rust toolchain pinned in `rust-toolchain.toml` (installed automatically by `rustup`).
