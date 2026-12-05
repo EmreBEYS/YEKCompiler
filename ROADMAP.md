@@ -7,8 +7,8 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | # | Sprint | Status |
 |---|---|---|
 | 01 | Project foundation and architecture | DONE locally (GitHub CI run not yet verified) |
-| 02 | C grammar and scope (documented C17 subset) | ACTIVE (awaiting approval) |
-| 03 | Token system | PLANNED |
+| 02 | C grammar and scope (documented C17 subset) | DONE locally (GitHub CI run not yet verified) |
+| 03 | Token system | ACTIVE (awaiting approval) |
 | 04 | Lexer | PLANNED |
 | 05 | Diagnostics | PLANNED |
 | 06 | AST | PLANNED |
@@ -81,3 +81,12 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 2. `switch` and `goto` are OUT of V1.
 3. `char` is signed on every target.
 4. Function pointers, `union`, bit-fields, `#`/`##` are OUT of V1.
+
+## Sprint 00-03 acceptance criteria
+- [x] `Span` (byte range) in `yek-diagnostics`
+- [x] `Token`, `TokenKind`, `Keyword` (all 44 C17 keywords, unsupported ones mapped to their `OUT` row), `Punct` (48, maximal munch)
+- [x] Token vocabulary kept in sync with `docs/grammar.md` and `docs/c-subset.md` by tests
+- [x] Documented: [docs/tokens.md](docs/tokens.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub (requires push)
+- [ ] Maintainer approval
