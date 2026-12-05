@@ -25,6 +25,9 @@ version = "0.0.1"
 [[package]]
 name = "yek-lexer"
 version = "0.0.1"
+dependencies = [
+ "yek-diagnostics",
+]
 
 [[package]]
 name = "yek-opt"
