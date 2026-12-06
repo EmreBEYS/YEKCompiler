@@ -74,16 +74,25 @@ fn feature_matrix_is_well_formed() {
     assert!(rows >= 50, "feature matrix looks truncated ({rows} rows)");
 }
 
+/// The sprint currently being developed. Raise it when a sprint starts; a feature may only be
+/// `DONE` once its own sprint has been reached (and, by CONTRIBUTING, only with tests).
+const CURRENT_SPRINT: u32 = 4;
+
 #[test]
-fn no_feature_is_claimed_done_yet() {
-    // Sprint 00-02 is specification only. Flip this when the first feature lands
-    // (the sprint that does so must also add its tests).
+fn no_feature_is_claimed_done_before_its_sprint() {
     let doc = read_doc("c-subset.md");
     for line in doc.lines().filter(|l| l.starts_with('|')) {
         let c = cells(line);
-        if !c.is_empty() && is_feature_id(c[0].as_str()) {
-            assert_ne!(c[4], "DONE", "{} claimed DONE without implementation", c[0]);
+        if c.is_empty() || !is_feature_id(c[0].as_str()) || c[4] != "DONE" {
+            continue;
         }
+        let sprint: u32 = c[3].parse().unwrap_or(u32::MAX);
+        assert!(
+            sprint <= CURRENT_SPRINT,
+            "{} claimed DONE but belongs to sprint {}",
+            c[0],
+            c[3]
+        );
     }
 }
 

@@ -8,8 +8,8 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 |---|---|---|
 | 01 | Project foundation and architecture | DONE locally (GitHub CI run not yet verified) |
 | 02 | C grammar and scope (documented C17 subset) | DONE locally (GitHub CI run not yet verified) |
-| 03 | Token system | ACTIVE (awaiting approval) |
-| 04 | Lexer | PLANNED |
+| 03 | Token system | DONE locally (GitHub CI run not yet verified) |
+| 04 | Lexer | ACTIVE (awaiting approval) |
 | 05 | Diagnostics | PLANNED |
 | 06 | AST | PLANNED |
 | 07 | Expression parser | PLANNED |
@@ -90,3 +90,15 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [x] Verified locally: fmt, clippy, tests
 - [ ] CI verified on GitHub (requires push)
 - [ ] Maintainer approval
+
+## Sprint 00-04 acceptance criteria
+- [x] `lex()` / `Lexer`: text -> tokens, ending in exactly one `Eof`; spans are in order, non-overlapping and on character boundaries
+- [x] LEX-01 identifiers and keywords, LEX-02 integer constants, LEX-03 character and string literals, LEX-04 punctuators (maximal munch), LEX-05 comments and line splicing: marked DONE in [docs/c-subset.md](docs/c-subset.md)
+- [x] Literal decoders (`yek_lexer::literal`): integer value/radix/suffix, `char` value (signed), string bytes
+- [x] Lexical errors recover and continue; unsupported constructs (floating constants LEX-09, wide/UTF prefixes and non-ASCII LEX-08) say `not supported ... (LEX-xx)`
+- [x] Tests: unit, behaviour tests, an exhaustive short-string sweep and a seeded random sweep checking invariants
+- [x] Documented: [docs/lexer.md](docs/lexer.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub (requires push)
+- [ ] Maintainer approval
+- Not in this sprint: error rendering (Sprint 00-05), string concatenation (LEX-06, sprint 28), `#include`/macros (Sprint 00-30).

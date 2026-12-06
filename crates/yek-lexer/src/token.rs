@@ -7,8 +7,8 @@ use yek_diagnostics::Span;
 ///
 /// Token classes `IDENT`, `INT_CONST`, `CHAR_CONST` and `STRING_LITERAL` are the ones the
 /// grammar names. Their *values* (integer value, unescaped string bytes) are not stored
-/// here: the token carries only a [`Span`], and the lexer (Sprint 00-04) decodes literal
-/// text on demand. This keeps `Token` small and `Copy`, and makes the source text the
+/// here: the token carries only a [`Span`], and the decoders in [`crate::literal`] turn
+/// literal text into values on demand. This keeps `Token` small and `Copy`, and makes the source text the
 /// single owner of every spelling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TokenKind {
@@ -26,18 +26,21 @@ pub enum TokenKind {
     Punct(Punct),
     /// End of input. Its span is the empty range at the end of the source.
     Eof,
+    /// Text that is not a valid token (stray character, floating constant, prefixed literal).
+    /// The matching [`crate::LexError`] says why; the parser should skip or stop here.
+    Error,
 }
 
 impl TokenKind {
     /// Name of the grammar token class (`docs/grammar.md`), or `None` for keywords,
-    /// punctuators and end of input, which the grammar writes as quoted literals.
+    /// punctuators, end of input and error tokens.
     pub fn class_name(self) -> Option<&'static str> {
         match self {
             TokenKind::Ident => Some("IDENT"),
             TokenKind::IntConst => Some("INT_CONST"),
             TokenKind::CharConst => Some("CHAR_CONST"),
             TokenKind::StringLiteral => Some("STRING_LITERAL"),
-            _ => None,
+            TokenKind::Keyword(_) | TokenKind::Punct(_) | TokenKind::Eof | TokenKind::Error => None,
         }
     }
 

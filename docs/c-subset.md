@@ -1,6 +1,6 @@
 # YEKCompiler C subset (V1 scope)
 
-Status: **Sprint 00-02 specification.** Nothing in this file is implemented yet. Every `IN` feature is
+Status: **Sprint 00-02 specification; features become DONE as their sprint lands (so far LEX-01..05, Sprint 00-04).** Every other `IN` feature is
 `PLANNED`; a feature may only be marked `DONE` in the sprint that implements it, together with its tests
 (see CONTRIBUTING: no claim without tests).
 
@@ -26,11 +26,11 @@ Scope: `IN` = in V1 (1.0.0), status `PLANNED` until implemented. `OUT` = not in 
 ### 2.1 Lexical
 | ID | Feature | Scope | Sprint | Status / reason |
 |---|---|---|---|---|
-| LEX-01 | Keywords of the subset, ASCII identifiers (`[A-Za-z_][A-Za-z0-9_]*`) | IN | 04 | PLANNED |
-| LEX-02 | Integer constants: decimal, octal, hex; suffixes `u`, `l`, `ul`, `ll`, `ull` (any case/order) | IN | 04 | PLANNED |
-| LEX-03 | Character constants and string literals with escapes `\n \t \r \a \b \f \v \\ \' \" \? \0`, octal `\ooo`, hex `\xHH` | IN | 04 | PLANNED |
-| LEX-04 | All punctuators used by the grammar | IN | 04 | PLANNED |
-| LEX-05 | `//` and `/* */` comments; backslash-newline line splicing | IN | 04 | PLANNED |
+| LEX-01 | Keywords of the subset, ASCII identifiers (`[A-Za-z_][A-Za-z0-9_]*`) | IN | 04 | DONE |
+| LEX-02 | Integer constants: decimal, octal, hex; suffixes `u`, `l`, `ul`, `ll`, `ull` (any case/order) | IN | 04 | DONE |
+| LEX-03 | Character constants and string literals with escapes `\n \t \r \a \b \f \v \\ \' \" \? \0`, octal `\ooo`, hex `\xHH` | IN | 04 | DONE |
+| LEX-04 | All punctuators used by the grammar | IN | 04 | DONE |
+| LEX-05 | `//` and `/* */` comments; backslash-newline line splicing | IN | 04 | DONE |
 | LEX-06 | Adjacent string literal concatenation | IN | 28 | PLANNED |
 | LEX-07 | Trigraphs, digraphs | OUT | - | Obsolete; not worth the lexer complexity |
 | LEX-08 | Universal character names, non-ASCII identifiers, `L""` `u""` `U""` `u8""` literals | OUT | - | Needs an encoding design; revisit after 1.0 |

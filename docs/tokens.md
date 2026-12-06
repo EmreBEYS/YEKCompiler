@@ -1,7 +1,7 @@
 # Token system
 
 Defined in Sprint 00-03 (`yek-lexer`, with `Span` in `yek-diagnostics`). The lexer that produces these
-tokens is Sprint 00-04.
+tokens is Sprint 00-04, described in [lexer.md](lexer.md).
 
 ## Token
 `Token { kind: TokenKind, span: Span }`: `Copy`, at most 16 bytes. A token stores **no text and no value**;
@@ -21,6 +21,7 @@ Line/column are computed from offsets when rendering diagnostics (Sprint 00-05).
 | `StringLiteral` | `STRING_LITERAL` | one literal; concatenation later (LEX-06) |
 | `Punct(Punct)` | quoted literal | 48 punctuators, including `#` and `##` for the preprocessor |
 | `Eof` | - | empty span at end of input |
+| `Error` | - | text that is not a token (Sprint 00-04); see [lexer.md](lexer.md) |
 
 ## Keywords
 All 44 C17 keywords are recognised, not only the supported ones. An `OUT` keyword (e.g. `goto`, `double`) is
