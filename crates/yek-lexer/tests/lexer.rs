@@ -508,3 +508,99 @@ fn invariants_hold_for_every_short_ascii_string() {
         }
     }
 }
+
+// ---- Sprint 00-05: lexical errors as diagnostics ----
+
+mod diagnostics {
+    use yek_diagnostics::{DiagnosticSink, RenderOptions, Severity, SourceFile};
+    use yek_lexer::{lex, LexErrorKind};
+
+    #[test]
+    fn error_codes_are_unique_and_well_formed() {
+        use LexErrorKind::*;
+        let kinds = [
+            InvalidCharacter('@'),
+            Unsupported {
+                feature: "LEX-09",
+                what: "x",
+            },
+            UnterminatedComment,
+            UnterminatedString,
+            UnterminatedChar,
+            EmptyCharConst,
+            MultiCharConst,
+            InvalidEscape('q'),
+            HexEscapeWithoutDigits,
+            EscapeOutOfRange,
+            IntegerOverflow,
+            MissingHexDigits,
+            InvalidDigit('8'),
+            InvalidIntSuffix,
+            SourceTooLarge,
+        ];
+        let mut seen = std::collections::BTreeSet::new();
+        for k in kinds {
+            let c = k.code();
+            assert!(c.len() == 5 && c.starts_with("E01"), "{c}");
+            assert!(seen.insert(c), "duplicate code {c}");
+        }
+    }
+
+    #[test]
+    fn invalid_character_renders_with_line_and_column() {
+        let src = "int main() {\n    int x = @;\n}\n";
+        let lexed = lex(src);
+        let mut sink = DiagnosticSink::new();
+        sink.extend(lexed.errors.iter().map(Into::into));
+        assert!(sink.has_errors());
+        let file = SourceFile::new("main.c", src);
+        let out = sink.render(&file, &RenderOptions::default());
+        let expected = "\
+error[E0101]: invalid character '@'
+ --> main.c:2:13
+  |
+2 |     int x = @;
+  |             ^ not part of any C token
+
+";
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn unsupported_feature_message_keeps_the_feature_id() {
+        let lexed = lex("double d = 1.5;");
+        let d = lexed.errors[0].to_diagnostic();
+        assert_eq!(d.severity, Severity::Error);
+        assert_eq!(d.code, Some("E0102"));
+        assert!(d.message.contains("LEX-09"), "{}", d.message);
+    }
+
+    #[test]
+    fn every_error_of_a_bad_file_renders_without_panic() {
+        let src = "'' 'ab' \"abc\n 0x 08 12abc /* open";
+        let lexed = lex(src);
+        assert!(lexed.errors.len() >= 6, "{:?}", lexed.errors);
+        let file = SourceFile::new("bad.c", src);
+        for e in &lexed.errors {
+            let text = yek_diagnostics::render(&e.to_diagnostic(), &file, &Default::default());
+            assert!(text.starts_with("error[E01"), "{text}");
+            assert!(text.contains("--> bad.c:"), "{text}");
+        }
+    }
+}
+
+#[test]
+fn lexer_codes_are_documented() {
+    let doc = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/diagnostics.md"
+    ))
+    .expect("docs/diagnostics.md");
+    for n in 101..=115 {
+        let code = format!("| E0{n} |");
+        assert!(
+            doc.contains(&code),
+            "{code} missing from docs/diagnostics.md"
+        );
+    }
+}

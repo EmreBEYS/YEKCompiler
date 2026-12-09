@@ -9,8 +9,8 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 01 | Project foundation and architecture | DONE locally (GitHub CI run not yet verified) |
 | 02 | C grammar and scope (documented C17 subset) | DONE locally (GitHub CI run not yet verified) |
 | 03 | Token system | DONE locally (GitHub CI run not yet verified) |
-| 04 | Lexer | ACTIVE (awaiting approval) |
-| 05 | Diagnostics | PLANNED |
+| 04 | Lexer | DONE locally (GitHub CI run not yet verified) |
+| 05 | Diagnostics | ACTIVE (awaiting approval) |
 | 06 | AST | PLANNED |
 | 07 | Expression parser | PLANNED |
 | 08 | Declaration parser | PLANNED |
@@ -101,4 +101,16 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [x] Verified locally: fmt, clippy, tests
 - [ ] CI verified on GitHub (requires push)
 - [ ] Maintainer approval
-- Not in this sprint: error rendering (Sprint 00-05), string concatenation (LEX-06, sprint 28), `#include`/macros (Sprint 00-30).
+- Not in this sprint: string concatenation (LEX-06, sprint 28), `#include`/macros (Sprint 00-30).
+
+## Sprint 00-05 acceptance criteria
+- [x] `SourceFile`: offset -> 1-based line/column (characters), line text, `\r\n` handled, out-of-range clamped
+- [x] `Severity`, `Diagnostic` (code, message, primary span and label, secondary labels, notes, helps), `DiagnosticSink` with counts and summary
+- [x] rustc-style renderer with source excerpt and underlines; tabs, non-ASCII text, zero-width and out-of-range spans handled; optional ANSI colour
+- [x] Every `LexErrorKind` has a stable code (`E0101`..`E0115`) and converts to `Diagnostic`
+- [x] `yekc <file.c>` reads, lexes and prints lexical errors with line/column and excerpt; exit code 1 on errors or unreadable input
+- [x] Documented: [docs/diagnostics.md](docs/diagnostics.md) (model, output format, exit codes, code registry); a test keeps the registry in sync with the lexer
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- Not in this sprint: warnings emitted by any stage, multi-file source map (Sprint 00-30), colour auto-detection, `-Werror`, JSON output.

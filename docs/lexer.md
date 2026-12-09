@@ -40,7 +40,8 @@ runs the decoders to validate every literal, so `decode_*` on an error-free toke
 | `@`, `$`, `` ` ``, lone `\`, control characters | `InvalidCharacter` | `Error` |
 
 Unsupported features say `... is not supported by yekc (see docs/c-subset.md, LEX-09)` (c-subset rule 2).
-Rendering errors with line, column and source excerpt is Sprint 00-05.
+Each `LexError` has a stable code (`E0101`..`E0115`) and converts to a renderable diagnostic with
+`LexError::to_diagnostic()`; see [diagnostics.md](diagnostics.md) for the output format and the code table.
 
 ## Not here
 - Adjacent string concatenation (LEX-06, sprint 28) happens after lexing; tokens stay separate.

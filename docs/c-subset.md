@@ -140,7 +140,7 @@ They are choices, not claims about what any other compiler does.
 ## 4. Diagnostics policy for out-of-scope input
 - `OUT` construct: `error: <construct> is not supported by yekc (see docs/c-subset.md, <ID>)`.
 - Valid C17 that uses only `OUT` features is *not* a compiler bug; it is a documented limitation.
-- Invalid C is reported with normal diagnostics (Sprint 05).
+- Invalid C is reported with normal diagnostics, rendered as described in [diagnostics.md](diagnostics.md).
 
 ## 5. Definition of "supported"
 A feature row becomes `DONE` only when all hold: implemented in every stage it touches; at least one positive

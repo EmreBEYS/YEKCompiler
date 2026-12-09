@@ -1,0 +1,79 @@
+# Diagnostics
+
+Implemented in Sprint 00-05 (`yek-diagnostics`). Every stage reports problems as [`Diagnostic`] values;
+only the driver decides where they are printed.
+
+## Model
+| Type | Purpose |
+|---|---|
+| `Span { start, end }` | Half-open byte range into one source text (Sprint 00-03). |
+| `SourceFile { name, text }` | Text plus a line index. `line_col(offset)` gives 1-based line and column; columns count characters, not bytes. `\n` ends a line; a `\r` before it is dropped from the line text. |
+| `Severity` | `Help < Note < Warning < Error`. Only `Error` makes compilation fail. |
+| `Diagnostic` | severity, optional stable `code`, one-line `message`, primary `span` with optional `label`, `secondary` labelled spans, `notes`, `helps`. Built with `Diagnostic::error(msg, span).with_code(..).with_label(..)...`. |
+| `DiagnosticSink` | Collects diagnostics in emission order; `error_count`, `warning_count`, `has_errors`, `render`, `summary`. |
+| `render(&d, &file, &opts)` | Text output, see below. `RenderOptions { color }` adds ANSI colour (off by default; `yekc` does not enable it yet). |
+
+The crate has no dependencies, and no stage prints on its own.
+
+## Output format
+```text
+error[E0101]: invalid character '@'
+ --> main.c:2:13
+  |
+2 |     int x = @;
+  |             ^ not part of any C token
+
+error: aborting due to 1 error (main.c)
+```
+- First line: `severity[code]: message`. Messages start lower-case and have no trailing period.
+- `-->` gives `file:line:column` of the primary span.
+- The primary span is underlined with `^`, secondary spans with `-`. Several labels on one line each get
+  their own underline row; non-adjacent lines are separated by `...`.
+- Tabs in the excerpt are shown as four spaces so underlines line up. A span crossing a line break is
+  underlined to the end of its first line. A zero-width span (e.g. at end of file) draws one `^`.
+- `= note:` and `= help:` lines follow the excerpt.
+- Spans that are out of range or fall inside a UTF-8 character are clamped; rendering never panics.
+- Wide (CJK) and combining characters are assumed to take one terminal cell.
+
+## Driver behaviour (`yekc`)
+For each input file `yekc` reads the text, lexes it, and prints every diagnostic to **stderr**; then a summary line.
+Exit codes: `0` success, `1` input had errors or could not be read, `2` usage error, `3` valid input but
+compilation is not implemented yet (this changes as the pipeline grows). Unreadable or non-UTF-8 files report
+`yekc: error: cannot read '<path>': <reason>` and exit `1`.
+
+## Code registry
+Codes are stable: never reused, never renumbered. A removed diagnostic keeps its number reserved.
+Ranges: `E01xx` lexer, `E02xx` parser, `E03xx` semantic analysis, `E04xx` IR and backend, `E09xx` driver.
+Warnings will use `W` with the same ranges.
+
+| Code | Stage | Meaning |
+|---|---|---|
+| E0101 | lexer | invalid character |
+| E0102 | lexer | construct not supported by yekc (message names the `docs/c-subset.md` row, e.g. `LEX-09`) |
+| E0103 | lexer | unterminated `/*` comment |
+| E0104 | lexer | unterminated string literal |
+| E0105 | lexer | unterminated character constant |
+| E0106 | lexer | empty character constant `''` |
+| E0107 | lexer | multi-character constant |
+| E0108 | lexer | unknown escape sequence |
+| E0109 | lexer | `\x` with no hex digits |
+| E0110 | lexer | escape value does not fit in a byte |
+| E0111 | lexer | integer constant too large |
+| E0112 | lexer | `0x` with no digits |
+| E0113 | lexer | invalid digit in octal constant |
+| E0114 | lexer | invalid integer suffix |
+| E0115 | lexer | source larger than 4 GiB |
+
+The test `lexer_codes_are_documented` in `crates/yek-lexer/tests/lexer.rs` fails if a lexer code is missing here.
+
+## Writing a diagnostic (for later sprints)
+1. Add a variant (or a new code) in your stage, and a row to the table above.
+2. Convert to `Diagnostic` in your crate (see `LexError::to_diagnostic`); give it a code, a message that states what
+   is wrong, a label that says where, and a `help:` only when the fix is certain.
+3. Unsupported-feature errors must name the feature row: `<construct> is not supported by yekc (see docs/c-subset.md, <ID>)`.
+4. Add a rendering test that pins the full text.
+
+## Not here
+- Multi-file source maps and `#include` locations: Sprint 00-30 (a `Span` has no file id yet).
+- Colour auto-detection, `--color`, `-Werror`, `--error-limit`, JSON output: no sprint assigned.
+- Warnings: the type exists but no stage emits one yet.
