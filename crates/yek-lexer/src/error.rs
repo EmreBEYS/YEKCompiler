@@ -1,10 +1,11 @@
 //! Lexical errors.
 //!
-//! Rendering with source lines and severity levels is Sprint 00-05; until then a
-//! [`LexError`] is a kind plus the span of the offending token.
+//! A [`LexError`] is a kind plus the span of the offending token. Convert it with
+//! [`LexError::to_diagnostic`] (Sprint 00-05) to render it with source lines; the stable
+//! codes (`E01xx`) are listed in `docs/diagnostics.md`.
 
 use std::fmt;
-use yek_diagnostics::Span;
+use yek_diagnostics::{Diagnostic, Span};
 
 /// What went wrong while lexing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -44,6 +45,80 @@ pub enum LexErrorKind {
     InvalidIntSuffix,
     /// Source text larger than a `u32` span can address.
     SourceTooLarge,
+}
+
+impl LexErrorKind {
+    /// Stable diagnostic code, unique per variant (`docs/diagnostics.md`).
+    pub fn code(&self) -> &'static str {
+        use LexErrorKind::*;
+        match self {
+            InvalidCharacter(_) => "E0101",
+            Unsupported { .. } => "E0102",
+            UnterminatedComment => "E0103",
+            UnterminatedString => "E0104",
+            UnterminatedChar => "E0105",
+            EmptyCharConst => "E0106",
+            MultiCharConst => "E0107",
+            InvalidEscape(_) => "E0108",
+            HexEscapeWithoutDigits => "E0109",
+            EscapeOutOfRange => "E0110",
+            IntegerOverflow => "E0111",
+            MissingHexDigits => "E0112",
+            InvalidDigit(_) => "E0113",
+            InvalidIntSuffix => "E0114",
+            SourceTooLarge => "E0115",
+        }
+    }
+
+    /// Short text for the underline, or `None` when the message says it all.
+    fn label(&self) -> Option<&'static str> {
+        use LexErrorKind::*;
+        match self {
+            InvalidCharacter(_) => Some("not part of any C token"),
+            Unsupported { .. } => Some("unsupported"),
+            UnterminatedComment => Some("comment starts here"),
+            UnterminatedString => Some("string starts here"),
+            UnterminatedChar => Some("constant starts here"),
+            InvalidEscape(_) | HexEscapeWithoutDigits | EscapeOutOfRange => Some("in this literal"),
+            _ => None,
+        }
+    }
+
+    /// Optional `help:` suggestion.
+    fn help(&self) -> Option<&'static str> {
+        use LexErrorKind::*;
+        match self {
+            UnterminatedComment => Some("add the closing `*/`"),
+            UnterminatedString => Some("add the closing `\"` before the end of the line"),
+            UnterminatedChar => Some("add the closing `'` before the end of the line"),
+            MultiCharConst => Some("use a string literal for more than one character"),
+            InvalidIntSuffix => Some(
+                "valid suffixes are u, l, ul, lu, ll, ull, llu (any case, but `lL` is invalid)",
+            ),
+            InvalidDigit(_) => Some("a leading 0 makes the constant octal; use digits 0-7"),
+            _ => None,
+        }
+    }
+}
+
+impl LexError {
+    /// Turns the error into a renderable [`Diagnostic`] (severity `error`, with its code).
+    pub fn to_diagnostic(&self) -> Diagnostic {
+        let mut d = Diagnostic::error(self.kind.to_string(), self.span).with_code(self.kind.code());
+        if let Some(l) = self.kind.label() {
+            d = d.with_label(l);
+        }
+        if let Some(h) = self.kind.help() {
+            d = d.with_help(h);
+        }
+        d
+    }
+}
+
+impl From<&LexError> for Diagnostic {
+    fn from(e: &LexError) -> Diagnostic {
+        e.to_diagnostic()
+    }
 }
 
 impl fmt::Display for LexErrorKind {

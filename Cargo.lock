@@ -17,6 +17,10 @@ version = "0.0.1"
 [[package]]
 name = "yek-driver"
 version = "0.0.1"
+dependencies = [
+ "yek-diagnostics",
+ "yek-lexer",
+]
 
 [[package]]
 name = "yek-ir"

@@ -9,7 +9,7 @@ the spelling is `span.slice(source)`. Literal values (integer value, unescaped s
 the lexer on demand, so the source text is the single owner of every spelling.
 
 `Span` is a half-open byte range `start..end` (`u32` offsets, so one source file is limited to 4 GiB).
-Line/column are computed from offsets when rendering diagnostics (Sprint 00-05).
+Line/column are computed from offsets by `SourceFile::line_col` when rendering diagnostics, see [diagnostics.md](diagnostics.md).
 
 ## Token kinds
 | Kind | Grammar name | Notes |

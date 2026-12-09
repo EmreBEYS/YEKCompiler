@@ -1,6 +1,6 @@
 [package]
 name = "yek-lexer"
-description = "YEKCompiler: Token definitions and the lexer. (Sprints 00-03, 00-04)"
+description = "YEKCompiler: Token definitions and the lexer. (Sprints 00-03, 00-04, 00-05)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

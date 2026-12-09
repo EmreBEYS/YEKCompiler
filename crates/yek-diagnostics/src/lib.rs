@@ -1,7 +1,23 @@
-//! Source spans, severity levels and diagnostic rendering shared by all stages. (Sprint 00-05)
+//! Source spans, severity levels and diagnostic rendering shared by all stages. (Sprints 00-03, 00-05)
 //!
-//! Sprint 00-03 only adds [`Span`], the minimal location type the token system needs.
-//! Severity levels, diagnostics and rendering arrive in Sprint 00-05.
+//! - [`Span`]: a byte range into one source text (Sprint 00-03).
+//! - [`SourceFile`]: a named source text with a line index, mapping offsets to line/column.
+//! - [`Diagnostic`], [`Severity`], [`Label`]: what went wrong and where.
+//! - [`DiagnosticSink`]: collects diagnostics from a stage and counts errors.
+//! - [`render`] / [`RenderOptions`]: rustc-style text output with source excerpts.
+//!
+//! The crate has no dependencies. Stages build [`Diagnostic`]s; only the driver decides
+//! where and how they are printed.
+
+mod diagnostic;
+mod render;
+mod sink;
+mod source;
+
+pub use diagnostic::{Diagnostic, Label, Severity};
+pub use render::{render, RenderOptions};
+pub use sink::DiagnosticSink;
+pub use source::SourceFile;
 
 /// A half-open byte range `start..end` into one source text.
 ///
