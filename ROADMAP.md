@@ -10,8 +10,8 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 02 | C grammar and scope (documented C17 subset) | DONE locally (GitHub CI run not yet verified) |
 | 03 | Token system | DONE locally (GitHub CI run not yet verified) |
 | 04 | Lexer | DONE locally (GitHub CI run not yet verified) |
-| 05 | Diagnostics | ACTIVE (awaiting approval) |
-| 06 | AST | PLANNED |
+| 05 | Diagnostics | DONE locally (GitHub CI run not yet verified) |
+| 06 | AST | ACTIVE (awaiting approval) |
 | 07 | Expression parser | PLANNED |
 | 08 | Declaration parser | PLANNED |
 | 09 | Statement parser | PLANNED |
@@ -114,3 +114,15 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [ ] CI verified on GitHub
 - [ ] Maintainer approval
 - Not in this sprint: warnings emitted by any stage, multi-file source map (Sprint 00-30), colour auto-detection, `-Werror`, JSON output.
+
+## Sprint 00-06 acceptance criteria
+- [x] `yek-ast`: `TranslationUnit`, `ExternalDecl`, `Expr`/`ExprKind` (all expression forms of the grammar), `Stmt`/`StmtKind`, `Block`, `Declaration`, `DeclSpecs`, `Declarator`, `AbstractDeclarator`, `StructSpec`, `EnumSpec`, `TypeName`, `Initializer`, `FunctionDef`
+- [x] Every node carries a `Span`; literals are decoded; specifiers are kept as written
+- [x] `UnaryOp`, `BinaryOp`, `AssignOp` with source spelling; `BinaryOp::precedence()` checked against the table in docs/grammar.md
+- [x] `Visitor` with `walk_*` functions; `dump_*` S-expression printer
+- [x] Tests: hand-built trees for every node kind, dump format, visitor coverage, grammar-table consistency
+- [x] Documented: [docs/ast.md](docs/ast.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- Not in this sprint: the parser (Sprints 07-11), types and symbols (Sprints 12-17), node ids, mutable visitor.
