@@ -37,7 +37,7 @@ cargo run -- --version
 | `crates/yekc` | Thin binary; calls `yek-driver` |
 | `crates/yek-driver` | CLI parsing, pipeline orchestration |
 | `crates/yek-diagnostics` | Spans, source files, diagnostics and their rendering |
-| `crates/yek-preprocessor`, `yek-lexer`, `yek-ast`, `yek-parser` | Front end |
+| `crates/yek-preprocessor`, `yek-lexer`, `yek-ast`, `yek-parser` | Front end (`yek-ast`: syntax tree, visitor, text dump) |
 | `crates/yek-sema` | Symbols, scopes, types, checking |
 | `crates/yek-ir`, `yek-opt` | YEK IR and optimizer |
 | `crates/yek-backend` | Backend trait, LLVM backend |

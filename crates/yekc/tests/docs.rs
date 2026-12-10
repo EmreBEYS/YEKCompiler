@@ -76,7 +76,7 @@ fn feature_matrix_is_well_formed() {
 
 /// The sprint currently being developed. Raise it when a sprint starts; a feature may only be
 /// `DONE` once its own sprint has been reached (and, by CONTRIBUTING, only with tests).
-const CURRENT_SPRINT: u32 = 5;
+const CURRENT_SPRINT: u32 = 6;
 
 #[test]
 fn no_feature_is_claimed_done_before_its_sprint() {

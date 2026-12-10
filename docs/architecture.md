@@ -18,6 +18,7 @@
 ```
 yekc -> yek-driver -> everything below
 yek-parser -> yek-lexer, yek-ast, yek-diagnostics
+yek-ast    -> yek-diagnostics (Span only)
 yek-sema   -> yek-ast, yek-diagnostics
 yek-ir     -> yek-ast/yek-sema (lowering only), yek-diagnostics
 yek-opt    -> yek-ir
