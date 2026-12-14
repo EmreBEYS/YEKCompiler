@@ -11,8 +11,8 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 03 | Token system | DONE locally (GitHub CI run not yet verified) |
 | 04 | Lexer | DONE locally (GitHub CI run not yet verified) |
 | 05 | Diagnostics | DONE locally (GitHub CI run not yet verified) |
-| 06 | AST | ACTIVE (awaiting approval) |
-| 07 | Expression parser | PLANNED |
+| 06 | AST | DONE locally (GitHub CI run not yet verified) |
+| 07 | Expression parser | ACTIVE (awaiting approval) |
 | 08 | Declaration parser | PLANNED |
 | 09 | Statement parser | PLANNED |
 | 10 | Loop parser | PLANNED |
@@ -126,3 +126,17 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [ ] CI verified on GitHub
 - [ ] Maintainer approval
 - Not in this sprint: the parser (Sprints 07-11), types and symbols (Sprints 12-17), node ids, mutable visitor.
+
+## Sprint 00-07 acceptance criteria
+- [x] `yek-parser`: `Parser`, `parse_expression`, `parse_assignment_expression`; precedence climbing driven by `BinaryOp::precedence()`
+- [x] EXPR-01 .. EXPR-08 marked DONE in [docs/c-subset.md](docs/c-subset.md): primaries, unary `+ - ! ~`, prefix/postfix `++ --`, all binary operators, `?:`, assignment and compound assignment, comma
+- [x] Assignment checks its left side is a `unary_expr` (grammar ambiguity 4); `a + b = c` is rejected (E0203)
+- [x] Lexical errors are reported once, first; a syntax error ends the expression (no partial tree)
+- [x] Constructs of later sprints (call, `[]`, `.`/`->`, `&`, `*`, cast, `sizeof`, adjacent strings) give E0202 naming the feature row and sprint
+- [x] Codes E0201..E0204 registered in [docs/diagnostics.md](docs/diagnostics.md) (a test keeps them in sync)
+- [x] Tests: precedence, associativity, every operator, spans, errors, deep nesting, a seeded sweep of 20,000 random token sequences
+- [x] Documented: [docs/parser.md](docs/parser.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- Not in this sprint: declarations, statements, functions (Sprints 08-11); typedef-name disambiguation of casts (needs the symbol table); wiring the parser into `yekc` (needs a file-level parser).

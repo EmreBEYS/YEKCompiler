@@ -3,7 +3,7 @@
 An open-source, ahead-of-time compiler for a documented subset of **C17**, written in Rust.
 CLI: `yekc`. License: MIT.
 
-> **Status: Sprint 00-04 (lexer).** `yekc` cannot compile anything yet (the lexer exists as a library only). Only `--help` and
+> **Status: Sprint 00-07 (expression parser).** `yekc` cannot compile anything yet (the lexer and the expression parser exist as libraries only). Only `--help` and
 > `--version` work. No C feature is supported, and no compatibility with GCC/Clang is claimed.
 > The planned language scope is in [docs/c-subset.md](docs/c-subset.md) and [docs/grammar.md](docs/grammar.md); the token vocabulary is in [docs/tokens.md](docs/tokens.md) and the lexer in [docs/lexer.md](docs/lexer.md).
 

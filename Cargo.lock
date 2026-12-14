@@ -43,6 +43,11 @@ version = "0.0.1"
 [[package]]
 name = "yek-parser"
 version = "0.0.1"
+dependencies = [
+ "yek-ast",
+ "yek-diagnostics",
+ "yek-lexer",
+]
 
 [[package]]
 name = "yek-preprocessor"

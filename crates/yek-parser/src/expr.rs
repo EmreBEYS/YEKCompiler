@@ -1,0 +1,448 @@
+//! Expression parsing: precedence climbing over the token stream.
+
+use yek_ast::{AssignOp, BinaryOp, Expr, ExprKind, IntLit, IntRadix, Span, UnaryOp};
+use yek_diagnostics::Diagnostic;
+use yek_lexer::literal::{decode_char, decode_int, decode_string, Radix};
+use yek_lexer::{lex, Keyword, Punct, Token, TokenKind};
+
+/// Marker: an error was already recorded in the parser's diagnostics.
+#[derive(Debug, Clone, Copy)]
+struct Reported;
+
+type PResult<T> = Result<T, Reported>;
+
+/// Parser over one source text. Holds the tokens and collects diagnostics.
+///
+/// Within an expression there is no error recovery: the first syntax error ends the expression
+/// (`None`), because a half-parsed expression has no meaningful tree. Statement-level recovery
+/// arrives with the statement parser (Sprint 00-09).
+#[derive(Debug)]
+pub struct Parser<'a> {
+    source: &'a str,
+    tokens: Vec<Token>,
+    pos: usize,
+    diags: Vec<Diagnostic>,
+    lex_spans: Vec<Span>,
+}
+
+impl<'a> Parser<'a> {
+    /// Lexes `source`; lexical errors become the first diagnostics.
+    pub fn new(source: &'a str) -> Parser<'a> {
+        let lexed = lex(source);
+        let lex_spans = lexed.errors.iter().map(|e| e.span).collect();
+        let diags = lexed.errors.iter().map(|e| e.to_diagnostic()).collect();
+        Parser {
+            source,
+            tokens: lexed.tokens,
+            pos: 0,
+            diags,
+            lex_spans,
+        }
+    }
+
+    /// Diagnostics collected so far.
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diags
+    }
+
+    /// Consumes the parser, returning its diagnostics.
+    pub fn into_diagnostics(self) -> Vec<Diagnostic> {
+        self.diags
+    }
+
+    /// True when the next token is end of input.
+    pub fn at_eof(&self) -> bool {
+        self.peek().kind == TokenKind::Eof
+    }
+
+    /// Reports "unexpected token" for whatever follows a complete expression.
+    pub fn report_trailing(&mut self) {
+        let _ = self.unexpected("end of expression");
+    }
+
+    // ---- token helpers -------------------------------------------------------------------
+
+    fn peek(&self) -> Token {
+        self.tokens[self.pos.min(self.tokens.len() - 1)]
+    }
+
+    fn bump(&mut self) -> Token {
+        let t = self.peek();
+        if t.kind != TokenKind::Eof {
+            self.pos += 1;
+        }
+        t
+    }
+
+    fn eat(&mut self, p: Punct) -> Option<Token> {
+        if self.peek().is_punct(p) {
+            Some(self.bump())
+        } else {
+            None
+        }
+    }
+
+    fn describe(&self, t: Token) -> String {
+        match t.kind {
+            TokenKind::Eof => "end of input".to_string(),
+            _ => match t.text(self.source) {
+                Some(s) => format!("`{s}`"),
+                None => "token".to_string(),
+            },
+        }
+    }
+
+    /// Records `E0201 expected <what>, found <token>` unless the token is already a lexical error.
+    fn unexpected(&mut self, what: &str) -> Reported {
+        let t = self.peek();
+        if t.kind == TokenKind::Error || self.lex_spans.contains(&t.span) {
+            return Reported; // the lexer already said what is wrong here
+        }
+        let found = self.describe(t);
+        self.diags.push(
+            Diagnostic::error(format!("expected {what}, found {found}"), t.span)
+                .with_code("E0201")
+                .with_label(format!("expected {what}")),
+        );
+        Reported
+    }
+
+    /// Records `E0202`: a construct that the grammar has but a later sprint implements.
+    fn not_yet(&mut self, span: Span, what: &str, id: &str, sprint: u32) -> Reported {
+        self.diags.push(
+            Diagnostic::error(
+                format!(
+                    "{what} is not supported by the parser yet (see docs/c-subset.md, {id}; planned for Sprint 00-{sprint:02})"
+                ),
+                span,
+            )
+            .with_code("E0202")
+            .with_label("not supported yet"),
+        );
+        Reported
+    }
+
+    // ---- grammar -------------------------------------------------------------------------
+
+    /// `expression ::= assignment_expr { ',' assignment_expr }`
+    pub fn parse_expression(&mut self) -> Option<Expr> {
+        self.expression().ok()
+    }
+
+    /// `assignment_expr`
+    pub fn parse_assignment(&mut self) -> Option<Expr> {
+        self.assignment().ok()
+    }
+
+    fn expression(&mut self) -> PResult<Expr> {
+        let first = self.assignment()?;
+        if !self.peek().is_punct(Punct::Comma) {
+            return Ok(first);
+        }
+        let mut items = vec![first];
+        while self.eat(Punct::Comma).is_some() {
+            items.push(self.assignment()?);
+        }
+        let span = items[0].span.merge(items[items.len() - 1].span);
+        Ok(Expr::new(ExprKind::Comma(items), span))
+    }
+
+    /// Parses a `conditional_expr`, then, if an assignment operator follows, checks that the
+    /// result is a `unary_expr` (grammar ambiguity 4) and parses the right side (right associative).
+    fn assignment(&mut self) -> PResult<Expr> {
+        let lhs = self.conditional()?;
+        let t = self.peek();
+        let TokenKind::Punct(p) = t.kind else {
+            return Ok(lhs);
+        };
+        let Some(op) = assign_op(p) else {
+            return Ok(lhs);
+        };
+        if !lhs.is_unary_expr() {
+            self.diags.push(
+                Diagnostic::error("invalid left-hand side of assignment", lhs.span)
+                    .with_code("E0203")
+                    .with_label("cannot be assigned to")
+                    .with_secondary(t.span, "assignment operator"),
+            );
+            return Err(Reported);
+        }
+        self.bump();
+        let rhs = self.assignment()?;
+        let span = lhs.span.merge(rhs.span);
+        Ok(Expr::new(
+            ExprKind::Assign {
+                op,
+                lhs: Box::new(lhs),
+                rhs: Box::new(rhs),
+            },
+            span,
+        ))
+    }
+
+    /// `conditional_expr ::= logical_or_expr [ '?' expression ':' conditional_expr ]`
+    fn conditional(&mut self) -> PResult<Expr> {
+        let cond = self.binary(1)?;
+        if self.eat(Punct::Question).is_none() {
+            return Ok(cond);
+        }
+        let then = self.expression()?;
+        if self.eat(Punct::Colon).is_none() {
+            return Err(self.unexpected("`:` of the conditional expression"));
+        }
+        let otherwise = self.conditional()?;
+        let span = cond.span.merge(otherwise.span);
+        Ok(Expr::new(
+            ExprKind::Conditional {
+                cond: Box::new(cond),
+                then: Box::new(then),
+                otherwise: Box::new(otherwise),
+            },
+            span,
+        ))
+    }
+
+    /// Precedence climbing for the left-associative binary operators (levels from
+    /// [`BinaryOp::precedence`]; `min_prec` is the loosest level accepted).
+    fn binary(&mut self, min_prec: u8) -> PResult<Expr> {
+        let mut lhs = self.unary()?;
+        while let TokenKind::Punct(p) = self.peek().kind {
+            let Some(op) = binary_op(p) else { break };
+            let prec = op.precedence();
+            if prec < min_prec {
+                break;
+            }
+            self.bump();
+            let rhs = self.binary(prec + 1)?; // left associative
+            let span = lhs.span.merge(rhs.span);
+            lhs = Expr::new(
+                ExprKind::Binary {
+                    op,
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(rhs),
+                },
+                span,
+            );
+        }
+        Ok(lhs)
+    }
+
+    /// `unary_expr` (casts are rejected, see [`Parser::cast_or_paren_check`]).
+    fn unary(&mut self) -> PResult<Expr> {
+        let t = self.peek();
+        let op = match t.kind {
+            TokenKind::Punct(Punct::Plus) => Some(UnaryOp::Plus),
+            TokenKind::Punct(Punct::Minus) => Some(UnaryOp::Neg),
+            TokenKind::Punct(Punct::Bang) => Some(UnaryOp::Not),
+            TokenKind::Punct(Punct::Tilde) => Some(UnaryOp::BitNot),
+            TokenKind::Punct(Punct::PlusPlus) => Some(UnaryOp::PreInc),
+            TokenKind::Punct(Punct::MinusMinus) => Some(UnaryOp::PreDec),
+            TokenKind::Punct(Punct::Amp) => {
+                return Err(self.not_yet(t.span, "the address-of operator `&`", "EXPR-12", 28))
+            }
+            TokenKind::Punct(Punct::Star) => {
+                return Err(self.not_yet(t.span, "the dereference operator `*`", "EXPR-12", 28))
+            }
+            TokenKind::Keyword(Keyword::Sizeof) => {
+                return Err(self.not_yet(t.span, "`sizeof`", "EXPR-10", 15))
+            }
+            _ => None,
+        };
+        match op {
+            Some(op) => {
+                self.bump();
+                let operand = self.unary()?;
+                let span = t.span.merge(operand.span);
+                Ok(Expr::new(
+                    ExprKind::Unary {
+                        op,
+                        operand: Box::new(operand),
+                    },
+                    span,
+                ))
+            }
+            None => self.postfix(),
+        }
+    }
+
+    /// `postfix_expr`: only `++` and `--` are accepted in this sprint.
+    fn postfix(&mut self) -> PResult<Expr> {
+        let mut e = self.primary()?;
+        loop {
+            let t = self.peek();
+            let op = match t.kind {
+                TokenKind::Punct(Punct::PlusPlus) => UnaryOp::PostInc,
+                TokenKind::Punct(Punct::MinusMinus) => UnaryOp::PostDec,
+                TokenKind::Punct(Punct::LParen) => {
+                    return Err(self.not_yet(t.span, "a function call", "EXPR-09", 11))
+                }
+                TokenKind::Punct(Punct::LBracket) => {
+                    return Err(self.not_yet(t.span, "the subscript operator `[]`", "EXPR-12", 28))
+                }
+                TokenKind::Punct(Punct::Dot) | TokenKind::Punct(Punct::Arrow) => {
+                    return Err(self.not_yet(t.span, "member access", "EXPR-13", 29))
+                }
+                _ => return Ok(e),
+            };
+            self.bump();
+            let span = e.span.merge(t.span);
+            e = Expr::new(
+                ExprKind::Unary {
+                    op,
+                    operand: Box::new(e),
+                },
+                span,
+            );
+        }
+    }
+
+    /// True if `t` can begin a `type_name` without knowing typedef names.
+    fn starts_type(t: Token) -> bool {
+        use Keyword::*;
+        matches!(
+            t.kind,
+            TokenKind::Keyword(
+                Void | Char | Short | Int | Long | Signed | Unsigned | Bool | Struct | Enum | Const
+            )
+        )
+    }
+
+    /// `primary_expr`
+    fn primary(&mut self) -> PResult<Expr> {
+        let t = self.peek();
+        match t.kind {
+            TokenKind::Ident => {
+                self.bump();
+                let name = t.text(self.source).unwrap_or_default().to_string();
+                Ok(Expr::new(ExprKind::Ident(name), t.span))
+            }
+            TokenKind::IntConst => {
+                self.bump();
+                let text = t.text(self.source).unwrap_or_default();
+                match decode_int(text) {
+                    Ok(v) => Ok(Expr::new(
+                        ExprKind::IntLit(IntLit {
+                            value: v.value,
+                            radix: match v.radix {
+                                Radix::Decimal => IntRadix::Decimal,
+                                Radix::Octal => IntRadix::Octal,
+                                Radix::Hex => IntRadix::Hex,
+                            },
+                            unsigned: v.unsigned,
+                            longs: v.longs,
+                        }),
+                        t.span,
+                    )),
+                    Err(_) => Err(self.literal_failed(t.span)),
+                }
+            }
+            TokenKind::CharConst => {
+                self.bump();
+                match decode_char(t.text(self.source).unwrap_or_default()) {
+                    Ok(v) => Ok(Expr::new(ExprKind::CharLit(v), t.span)),
+                    Err(_) => Err(self.literal_failed(t.span)),
+                }
+            }
+            TokenKind::StringLiteral => {
+                self.bump();
+                let next = self.peek();
+                if next.kind == TokenKind::StringLiteral {
+                    return Err(self.not_yet(
+                        next.span,
+                        "concatenation of adjacent string literals",
+                        "LEX-06",
+                        28,
+                    ));
+                }
+                match decode_string(t.text(self.source).unwrap_or_default()) {
+                    Ok(v) => Ok(Expr::new(ExprKind::StringLit(v), t.span)),
+                    Err(_) => Err(self.literal_failed(t.span)),
+                }
+            }
+            TokenKind::Punct(Punct::LParen) => self.paren(),
+            _ => Err(self.unexpected("an expression")),
+        }
+    }
+
+    fn paren(&mut self) -> PResult<Expr> {
+        let open = self.bump();
+        if Self::starts_type(self.peek()) {
+            // `( type_name )` would be a cast or `sizeof (type)`; typedef names (identifiers) cannot be
+            // told apart from expressions until the symbol table exists (grammar ambiguity 1).
+            return Err(self.not_yet(open.span.merge(self.peek().span), "a cast", "EXPR-10", 15));
+        }
+        let inner = self.expression()?;
+        match self.eat(Punct::RParen) {
+            Some(close) => Ok(Expr::new(
+                ExprKind::Paren(Box::new(inner)),
+                open.span.merge(close.span),
+            )),
+            None => {
+                let e = self.unexpected("`)`");
+                if !self.lex_spans.contains(&self.peek().span) {
+                    if let Some(d) = self.diags.last_mut() {
+                        d.secondary.push(yek_diagnostics::Label {
+                            span: open.span,
+                            message: "unclosed `(` here".to_string(),
+                        });
+                    }
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// A literal token could not be decoded. The lexer reports why; add a diagnostic only if it did not.
+    fn literal_failed(&mut self, span: Span) -> Reported {
+        if !self.lex_spans.contains(&span) {
+            self.diags
+                .push(Diagnostic::error("invalid literal", span).with_code("E0204"));
+        }
+        Reported
+    }
+}
+
+/// Maps a punctuator to its assignment operator.
+fn assign_op(p: Punct) -> Option<AssignOp> {
+    use Punct::*;
+    Some(match p {
+        Assign => AssignOp::Assign,
+        StarAssign => AssignOp::Mul,
+        SlashAssign => AssignOp::Div,
+        PercentAssign => AssignOp::Rem,
+        PlusAssign => AssignOp::Add,
+        MinusAssign => AssignOp::Sub,
+        ShlAssign => AssignOp::Shl,
+        ShrAssign => AssignOp::Shr,
+        AmpAssign => AssignOp::BitAnd,
+        CaretAssign => AssignOp::BitXor,
+        PipeAssign => AssignOp::BitOr,
+        _ => return None,
+    })
+}
+
+/// Maps a punctuator to its binary operator.
+fn binary_op(p: Punct) -> Option<BinaryOp> {
+    use Punct::*;
+    Some(match p {
+        Star => BinaryOp::Mul,
+        Slash => BinaryOp::Div,
+        Percent => BinaryOp::Rem,
+        Plus => BinaryOp::Add,
+        Minus => BinaryOp::Sub,
+        Shl => BinaryOp::Shl,
+        Shr => BinaryOp::Shr,
+        Lt => BinaryOp::Lt,
+        Gt => BinaryOp::Gt,
+        Le => BinaryOp::Le,
+        Ge => BinaryOp::Ge,
+        EqEq => BinaryOp::Eq,
+        Ne => BinaryOp::Ne,
+        Amp => BinaryOp::BitAnd,
+        Caret => BinaryOp::BitXor,
+        Pipe => BinaryOp::BitOr,
+        AmpAmp => BinaryOp::LogAnd,
+        PipePipe => BinaryOp::LogOr,
+        _ => return None,
+    })
+}

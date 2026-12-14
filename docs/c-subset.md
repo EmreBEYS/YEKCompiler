@@ -88,14 +88,14 @@ Scope: `IN` = in V1 (1.0.0), status `PLANNED` until implemented. `OUT` = not in 
 ### 2.5 Expressions
 | ID | Feature | Scope | Sprint | Status / reason |
 |---|---|---|---|---|
-| EXPR-01 | Integer and character constants, identifiers, parenthesised expressions | IN | 07 | PLANNED |
-| EXPR-02 | Unary `+ - ~ !` | IN | 07 | PLANNED |
-| EXPR-03 | Binary `+ - * / %`, shifts, bitwise `& ^ \|` | IN | 07 | PLANNED |
-| EXPR-04 | Relational and equality operators | IN | 07 | PLANNED |
-| EXPR-05 | `&&` and `\|\|` with short-circuit evaluation | IN | 07 | PLANNED |
-| EXPR-06 | Assignment `=` and compound assignment (`+=` ... `\|=`) | IN | 07 | PLANNED |
-| EXPR-07 | Prefix and postfix `++` / `--` | IN | 07 | PLANNED |
-| EXPR-08 | Conditional `?:` and comma operator | IN | 07 | PLANNED |
+| EXPR-01 | Integer and character constants, identifiers, parenthesised expressions | IN | 07 | DONE |
+| EXPR-02 | Unary `+ - ~ !` | IN | 07 | DONE |
+| EXPR-03 | Binary `+ - * / %`, shifts, bitwise `& ^ \|` | IN | 07 | DONE |
+| EXPR-04 | Relational and equality operators | IN | 07 | DONE |
+| EXPR-05 | `&&` and `\|\|` with short-circuit evaluation | IN | 07 | DONE |
+| EXPR-06 | Assignment `=` and compound assignment (`+=` ... `\|=`) | IN | 07 | DONE |
+| EXPR-07 | Prefix and postfix `++` / `--` | IN | 07 | DONE |
+| EXPR-08 | Conditional `?:` and comma operator | IN | 07 | DONE |
 | EXPR-09 | Function call | IN | 11 | PLANNED |
 | EXPR-10 | Casts, `sizeof` (type and expression) | IN | 15 | PLANNED |
 | EXPR-11 | Integer promotions and usual arithmetic conversions (ISO 6.3.1) | IN | 15 | PLANNED |
