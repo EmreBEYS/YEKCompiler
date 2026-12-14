@@ -9,3 +9,8 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+yek-diagnostics = { path = "../yek-diagnostics" }
+yek-lexer = { path = "../yek-lexer" }
+yek-ast = { path = "../yek-ast" }
