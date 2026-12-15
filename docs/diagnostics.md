@@ -67,6 +67,8 @@ Warnings will use `W` with the same ranges.
 | E0202 | parser | construct that a later sprint implements (message names the `docs/c-subset.md` row and the sprint) |
 | E0203 | parser | invalid left-hand side of an assignment (not a `unary_expr`) |
 | E0204 | parser | literal token that could not be decoded and was not already reported by the lexer |
+| E0205 | parser | keyword outside the C subset used as a declaration specifier (`float`, `union`, `volatile`, `register`, ...; message names the `docs/c-subset.md` row) |
+| E0206 | parser | declaration without a type specifier (implicit `int`, DECL-09) |
 
 The test `lexer_codes_are_documented` in `crates/yek-lexer/tests/lexer.rs` fails if a lexer code is missing here.
 

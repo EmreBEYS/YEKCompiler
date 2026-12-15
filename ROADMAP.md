@@ -12,8 +12,8 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 04 | Lexer | DONE locally (GitHub CI run not yet verified) |
 | 05 | Diagnostics | DONE locally (GitHub CI run not yet verified) |
 | 06 | AST | DONE locally (GitHub CI run not yet verified) |
-| 07 | Expression parser | ACTIVE (awaiting approval) |
-| 08 | Declaration parser | PLANNED |
+| 07 | Expression parser | DONE locally (GitHub CI run not yet verified) |
+| 08 | Declaration parser | ACTIVE (awaiting approval) |
 | 09 | Statement parser | PLANNED |
 | 10 | Loop parser | PLANNED |
 | 11 | Function parser | PLANNED |
@@ -140,3 +140,16 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [ ] CI verified on GitHub
 - [ ] Maintainer approval
 - Not in this sprint: declarations, statements, functions (Sprints 08-11); typedef-name disambiguation of casts (needs the symbol table); wiring the parser into `yekc` (needs a file-level parser).
+
+## Sprint 00-08 acceptance criteria
+- [x] `yek-parser`: `parse_declaration`, `parse_declarations` (with recovery to `;`), `Parser::parse_declaration`, `starts_declaration`, `recover_to_semicolon`
+- [x] DECL-01 marked DONE in [docs/c-subset.md](docs/c-subset.md): specifiers, several declarators, scalar initializers, `const`
+- [x] Specifiers are kept as written; combinations are validated by sema (Sprint 14)
+- [x] Constructs of later sprints (pointers, arrays, function declarators, brace initializers, `struct`/`enum`/`typedef`, `static`/`extern`) give E0202 naming the feature row and sprint
+- [x] Keywords outside the subset (`float`, `union`, `volatile`, `register`, ...) give E0205; a missing type specifier gives E0206; both registered in [docs/diagnostics.md](docs/diagnostics.md)
+- [x] Tests: forms, spans, every error path, recovery, 500 declarators, a seeded sweep of 20,000 inputs
+- [x] Documented: [docs/parser.md](docs/parser.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- Not in this sprint: function definitions and prototypes (Sprint 11), statements (09), pointer/array/struct declarators (28-29), typedef-name recognition (needs the symbol table), a file-level parser and wiring into `yekc`.

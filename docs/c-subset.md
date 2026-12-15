@@ -61,7 +61,7 @@ Scope: `IN` = in V1 (1.0.0), status `PLANNED` until implemented. `OUT` = not in 
 ### 2.3 Declarations and functions
 | ID | Feature | Scope | Sprint | Status / reason |
 |---|---|---|---|---|
-| DECL-01 | Local variable declarations with scalar initializers | IN | 08 | PLANNED |
+| DECL-01 | Local variable declarations with scalar initializers | IN | 08 | DONE |
 | DECL-02 | Function definitions (prototype style), recursion | IN | 11 | PLANNED |
 | DECL-03 | Function prototypes (declarations), `(void)` parameter list | IN | 11 | PLANNED |
 | DECL-04 | File-scope variables | IN | 29 | PLANNED |
