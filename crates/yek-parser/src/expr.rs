@@ -7,9 +7,9 @@ use yek_lexer::{lex, Keyword, Punct, Token, TokenKind};
 
 /// Marker: an error was already recorded in the parser's diagnostics.
 #[derive(Debug, Clone, Copy)]
-struct Reported;
+pub(crate) struct Reported;
 
-type PResult<T> = Result<T, Reported>;
+pub(crate) type PResult<T> = Result<T, Reported>;
 
 /// Parser over one source text. Holds the tokens and collects diagnostics.
 ///
@@ -21,7 +21,7 @@ pub struct Parser<'a> {
     source: &'a str,
     tokens: Vec<Token>,
     pos: usize,
-    diags: Vec<Diagnostic>,
+    pub(crate) diags: Vec<Diagnostic>,
     lex_spans: Vec<Span>,
 }
 
@@ -38,6 +38,11 @@ impl<'a> Parser<'a> {
             diags,
             lex_spans,
         }
+    }
+
+    /// The source text being parsed.
+    pub(crate) fn source(&self) -> &'a str {
+        self.source
     }
 
     /// Diagnostics collected so far.
@@ -62,11 +67,11 @@ impl<'a> Parser<'a> {
 
     // ---- token helpers -------------------------------------------------------------------
 
-    fn peek(&self) -> Token {
+    pub(crate) fn peek(&self) -> Token {
         self.tokens[self.pos.min(self.tokens.len() - 1)]
     }
 
-    fn bump(&mut self) -> Token {
+    pub(crate) fn bump(&mut self) -> Token {
         let t = self.peek();
         if t.kind != TokenKind::Eof {
             self.pos += 1;
@@ -74,7 +79,7 @@ impl<'a> Parser<'a> {
         t
     }
 
-    fn eat(&mut self, p: Punct) -> Option<Token> {
+    pub(crate) fn eat(&mut self, p: Punct) -> Option<Token> {
         if self.peek().is_punct(p) {
             Some(self.bump())
         } else {
@@ -93,7 +98,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Records `E0201 expected <what>, found <token>` unless the token is already a lexical error.
-    fn unexpected(&mut self, what: &str) -> Reported {
+    pub(crate) fn unexpected(&mut self, what: &str) -> Reported {
         let t = self.peek();
         if t.kind == TokenKind::Error || self.lex_spans.contains(&t.span) {
             return Reported; // the lexer already said what is wrong here
@@ -108,7 +113,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Records `E0202`: a construct that the grammar has but a later sprint implements.
-    fn not_yet(&mut self, span: Span, what: &str, id: &str, sprint: u32) -> Reported {
+    pub(crate) fn not_yet(&mut self, span: Span, what: &str, id: &str, sprint: u32) -> Reported {
         self.diags.push(
             Diagnostic::error(
                 format!(
@@ -149,7 +154,7 @@ impl<'a> Parser<'a> {
 
     /// Parses a `conditional_expr`, then, if an assignment operator follows, checks that the
     /// result is a `unary_expr` (grammar ambiguity 4) and parses the right side (right associative).
-    fn assignment(&mut self) -> PResult<Expr> {
+    pub(crate) fn assignment(&mut self) -> PResult<Expr> {
         let lhs = self.conditional()?;
         let t = self.peek();
         let TokenKind::Punct(p) = t.kind else {
