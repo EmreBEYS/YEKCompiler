@@ -1,5 +1,9 @@
 //! Recursive-descent / precedence-climbing parser producing the AST. (Sprints 00-07..00-11)
 //!
+//! Sprint 00-09 adds the **statement parser** (STMT-01 .. STMT-03): expression and null statements,
+//! compound statements with mixed declarations, and `if`/`else`; see [`parse_statement`] and
+//! [`parse_block_items`].
+//!
 //! Sprint 00-08 adds the **declaration parser** (DECL-01): scalar variable declarations with
 //! initializers, see [`parse_declaration`] and [`parse_declarations`].
 //!
@@ -13,8 +17,9 @@
 
 mod decl;
 mod expr;
+mod stmt;
 
-use yek_ast::{Declaration, Expr};
+use yek_ast::{BlockItem, Declaration, Expr, Stmt};
 use yek_diagnostics::Diagnostic;
 
 pub use expr::Parser;
@@ -99,6 +104,52 @@ pub fn parse_declarations(source: &str) -> Parsed<Vec<Declaration>> {
             None => {
                 failed = true;
                 p.recover_to_semicolon();
+            }
+        }
+    }
+    let diagnostics = p.into_diagnostics();
+    let failed = failed || !diagnostics.is_empty();
+    Parsed {
+        value: if failed { None } else { Some(items) },
+        diagnostics,
+    }
+}
+
+/// Parses `source` as exactly one `statement` followed by end of input. Errors inside a compound
+/// statement are recovered from, so several can be reported; `value` is `None` if there was any.
+pub fn parse_statement(source: &str) -> Parsed<Stmt> {
+    let mut p = Parser::new(source);
+    let value = match p.parse_statement() {
+        Some(s) if p.at_eof() => Some(s),
+        Some(_) => {
+            p.report_trailing_statement();
+            None
+        }
+        None => None,
+    };
+    Parsed {
+        value,
+        diagnostics: p.into_diagnostics(),
+    }
+}
+
+/// Parses `source` as a sequence of block items (declarations and statements), as found between the
+/// braces of a compound statement. After an error the parser skips to the next `;` and goes on;
+/// `value` is `None` if there was any error.
+pub fn parse_block_items(source: &str) -> Parsed<Vec<BlockItem>> {
+    let mut p = Parser::new(source);
+    let mut items = Vec::new();
+    let mut failed = false;
+    while !p.at_eof() {
+        let before = p.position();
+        match p.parse_block_item() {
+            Some(item) => items.push(item),
+            None => {
+                failed = true;
+                p.recover_in_block();
+                if p.position() == before {
+                    p.skip_token(); // a stray `}` must not stall the loop
+                }
             }
         }
     }

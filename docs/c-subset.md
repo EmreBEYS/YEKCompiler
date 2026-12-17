@@ -75,9 +75,9 @@ Scope: `IN` = in V1 (1.0.0), status `PLANNED` until implemented. `OUT` = not in 
 ### 2.4 Statements
 | ID | Feature | Scope | Sprint | Status / reason |
 |---|---|---|---|---|
-| STMT-01 | Expression statement, null statement | IN | 09 | PLANNED |
-| STMT-02 | Compound statement (block) with mixed declarations and statements | IN | 09 | PLANNED |
-| STMT-03 | `if` / `else` | IN | 09 | PLANNED |
+| STMT-01 | Expression statement, null statement | IN | 09 | DONE |
+| STMT-02 | Compound statement (block) with mixed declarations and statements | IN | 09 | DONE |
+| STMT-03 | `if` / `else` | IN | 09 | DONE |
 | STMT-04 | `while`, `do ... while` | IN | 10 | PLANNED |
 | STMT-05 | `for` (including a declaration in the first clause) | IN | 10 | PLANNED |
 | STMT-06 | `break`, `continue` | IN | 10 | PLANNED |

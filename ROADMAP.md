@@ -13,8 +13,8 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 05 | Diagnostics | DONE locally (GitHub CI run not yet verified) |
 | 06 | AST | DONE locally (GitHub CI run not yet verified) |
 | 07 | Expression parser | DONE locally (GitHub CI run not yet verified) |
-| 08 | Declaration parser | ACTIVE (awaiting approval) |
-| 09 | Statement parser | PLANNED |
+| 08 | Declaration parser | DONE locally (GitHub CI run not yet verified) |
+| 09 | Statement parser | ACTIVE (awaiting approval) |
 | 10 | Loop parser | PLANNED |
 | 11 | Function parser | PLANNED |
 | 12 | Symbol table | PLANNED |
@@ -153,3 +153,17 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [ ] CI verified on GitHub
 - [ ] Maintainer approval
 - Not in this sprint: function definitions and prototypes (Sprint 11), statements (09), pointer/array/struct declarators (28-29), typedef-name recognition (needs the symbol table), a file-level parser and wiring into `yekc`.
+
+## Sprint 00-09 acceptance criteria
+- [x] `yek-parser`: `parse_statement`, `parse_block_items` (with recovery), `Parser::parse_statement`, `parse_compound_statement`, `parse_block_item`, `recover_in_block`
+- [x] STMT-01 (expression and null statements), STMT-02 (compound statements mixing declarations and statements), STMT-03 (`if`/`else`) marked DONE in [docs/c-subset.md](docs/c-subset.md)
+- [x] A dangling `else` binds to the nearest `if`
+- [x] Loops, `break`/`continue` (Sprint 10) and `return` (Sprint 11) give E0202 naming the feature row and sprint
+- [x] `switch`/`case`/`default`, `goto` and labels give E0207; registered in [docs/diagnostics.md](docs/diagnostics.md)
+- [x] Recovery per block item: several errors per run, no cascades after a failed nested block, always terminates
+- [x] Tests: forms, dangling else, spans, every error path, recovery, 200-deep nesting, 2,000-item block, a seeded sweep of 20,000 inputs
+- [x] Documented: [docs/parser.md](docs/parser.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- Not in this sprint: `while`/`do`/`for`/`break`/`continue` (Sprint 10), `return`, function definitions and prototypes (Sprint 11), typedef-name declarations inside blocks (needs the symbol table), a file-level parser and wiring into `yekc`.

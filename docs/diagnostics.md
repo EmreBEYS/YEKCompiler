@@ -69,6 +69,7 @@ Warnings will use `W` with the same ranges.
 | E0204 | parser | literal token that could not be decoded and was not already reported by the lexer |
 | E0205 | parser | keyword outside the C subset used as a declaration specifier (`float`, `union`, `volatile`, `register`, ...; message names the `docs/c-subset.md` row) |
 | E0206 | parser | declaration without a type specifier (implicit `int`, DECL-09) |
+| E0207 | parser | statement form outside the C subset (`switch`, `case`, `default`, `goto`, labels; message names the `docs/c-subset.md` row) |
 
 The test `lexer_codes_are_documented` in `crates/yek-lexer/tests/lexer.rs` fails if a lexer code is missing here.
 

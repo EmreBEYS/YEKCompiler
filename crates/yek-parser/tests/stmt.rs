@@ -1,0 +1,436 @@
+//! Statement parser tests (Sprint 00-09): STMT-01 .. STMT-03, errors, recovery and invariants.
+
+use yek_ast::dump::{dump_declaration, dump_stmt};
+use yek_ast::{BlockItem, Span, StmtKind};
+use yek_parser::{parse_block_items, parse_statement, Parser};
+
+/// Parses one statement and dumps it; panics with diagnostics on failure.
+fn s(src: &str) -> String {
+    let r = parse_statement(src);
+    assert!(r.diagnostics.is_empty(), "{src:?}: {:?}", r.diagnostics);
+    dump_stmt(
+        r.value
+            .as_ref()
+            .unwrap_or_else(|| panic!("{src:?}: no value")),
+    )
+}
+
+/// Codes of all diagnostics for an input that must fail.
+fn codes(src: &str) -> Vec<&'static str> {
+    let r = parse_statement(src);
+    assert!(r.value.is_none(), "{src:?} should fail");
+    r.diagnostics.iter().map(|d| d.code.unwrap()).collect()
+}
+
+/// First diagnostic's message for an input that must fail.
+fn msg(src: &str) -> String {
+    let r = parse_statement(src);
+    assert!(r.value.is_none(), "{src:?} should fail");
+    r.diagnostics[0].message.clone()
+}
+
+fn dump_item(i: &BlockItem) -> String {
+    match i {
+        BlockItem::Decl(d) => dump_declaration(d),
+        BlockItem::Stmt(s) => dump_stmt(s),
+    }
+}
+
+#[test]
+fn expression_and_null_statements() {
+    assert_eq!(s(";"), "(empty)");
+    assert_eq!(s("x;"), "(expr (id x))");
+    assert_eq!(s("x = 1;"), "(expr (= (id x) (int 1)))");
+    assert_eq!(s("i++;"), "(expr (post++ (id i)))");
+    assert_eq!(
+        s("a = 1, b = 2;"),
+        "(expr (comma (= (id a) (int 1)) (= (id b) (int 2))))"
+    );
+    assert_eq!(s("1 + 2 * 3;"), "(expr (+ (int 1) (* (int 2) (int 3))))");
+}
+
+#[test]
+fn compound_statements() {
+    assert_eq!(s("{}"), "(block)");
+    assert_eq!(s("{;}"), "(block (empty))");
+    assert_eq!(s("{ x; y; }"), "(block (expr (id x)) (expr (id y)))");
+    assert_eq!(s("{ { } { x; } }"), "(block (block) (block (expr (id x))))");
+}
+
+#[test]
+fn declarations_and_statements_mix() {
+    assert_eq!(
+        s("{ int x = 1; x = x + 1; int y; y = x; }"),
+        "(block (decl [int] x = (int 1)) (expr (= (id x) (+ (id x) (int 1)))) (decl [int] y) (expr (= (id y) (id x))))"
+    );
+    assert_eq!(
+        s("{ const unsigned a = 1, b; }"),
+        "(block (decl [const unsigned] a = (int 1) b))"
+    );
+}
+
+#[test]
+fn if_and_else() {
+    assert_eq!(s("if (x) y;"), "(if (id x) (expr (id y)))");
+    assert_eq!(
+        s("if (x) y; else z;"),
+        "(if (id x) (expr (id y)) (expr (id z)))"
+    );
+    assert_eq!(s("if (x) ;"), "(if (id x) (empty))");
+    assert_eq!(s("if (x) {} else {}"), "(if (id x) (block) (block))");
+    assert_eq!(
+        s("if (a, b) x;"),
+        "(if (comma (id a) (id b)) (expr (id x)))"
+    );
+    assert_eq!(
+        s("if (a) { int t = 1; t++; }"),
+        "(if (id a) (block (decl [int] t = (int 1)) (expr (post++ (id t)))))"
+    );
+}
+
+#[test]
+fn dangling_else_binds_to_the_nearest_if() {
+    assert_eq!(
+        s("if (a) if (b) x; else y;"),
+        "(if (id a) (if (id b) (expr (id x)) (expr (id y))))"
+    );
+    assert_eq!(
+        s("if (a) { if (b) x; } else y;"),
+        "(if (id a) (block (if (id b) (expr (id x)))) (expr (id y)))"
+    );
+    assert_eq!(
+        s("if (a) x; else if (b) y; else z;"),
+        "(if (id a) (expr (id x)) (if (id b) (expr (id y)) (expr (id z))))"
+    );
+}
+
+#[test]
+fn spans() {
+    let src = "  if ( a ) { x ; }  else  y ;  ";
+    let st = parse_statement(src).value.unwrap();
+    let text = |sp: Span| &src[sp.start as usize..sp.end as usize];
+    assert_eq!(text(st.span), "if ( a ) { x ; }  else  y ;");
+    let StmtKind::If {
+        cond,
+        then,
+        otherwise,
+    } = &st.kind
+    else {
+        panic!("not an if");
+    };
+    assert_eq!(text(cond.span), "a");
+    assert_eq!(text(then.span), "{ x ; }");
+    assert_eq!(text(otherwise.as_ref().unwrap().span), "y ;");
+    let StmtKind::Compound(b) = &then.kind else {
+        panic!("not a block");
+    };
+    assert_eq!(text(b.items[0].span()), "x ;");
+
+    let src = "{ int a ; ; }";
+    let StmtKind::Compound(b) = parse_statement(src).value.unwrap().kind else {
+        panic!()
+    };
+    assert_eq!(text_of(src, b.span), "{ int a ; ; }");
+    assert_eq!(text_of(src, b.items[0].span()), "int a ;");
+    assert_eq!(text_of(src, b.items[1].span()), ";");
+}
+
+fn text_of(src: &str, sp: Span) -> &str {
+    &src[sp.start as usize..sp.end as usize]
+}
+
+#[test]
+fn whitespace_and_comments_do_not_matter() {
+    assert_eq!(s("if/*c*/(x)//line\ny;else{}"), s("if (x) y; else { }"));
+}
+
+#[test]
+fn syntax_errors() {
+    assert_eq!(codes(""), ["E0201"]);
+    assert_eq!(codes("x"), ["E0201"]);
+    assert_eq!(msg("x"), "expected `;`, found end of input");
+    assert_eq!(msg("x y;"), "expected `;`, found `y`");
+    assert_eq!(codes("else x;"), ["E0201"]);
+    assert_eq!(msg("else x;"), "expected an expression, found `else`");
+    assert_eq!(codes("if x;"), ["E0201"]);
+    assert_eq!(msg("if x;"), "expected `(` after `if`, found `x`");
+    assert_eq!(msg("if (x y;"), "expected `)`, found `y`");
+    assert_eq!(codes("if () x;"), ["E0201"]);
+    assert_eq!(codes("if (x)"), ["E0201"]);
+    assert_eq!(codes("if (x) else y;"), ["E0201"]);
+    assert_eq!(codes("if (x) y; else"), ["E0201"]);
+    assert_eq!(codes(")"), ["E0201"]);
+    assert_eq!(codes("x; y;"), ["E0201"]); // trailing statement
+    assert_eq!(msg("x; y;"), "expected end of statement, found `y`");
+    // a declaration is not a statement: `if (x) int y;`
+    assert_eq!(codes("if (x) int y;"), ["E0201"]);
+}
+
+#[test]
+fn unclosed_block_points_at_the_open_brace() {
+    let r = parse_statement("{ x;");
+    assert!(r.value.is_none());
+    assert_eq!(r.diagnostics.len(), 1);
+    let d = &r.diagnostics[0];
+    assert_eq!(d.message, "expected `}`, found end of input");
+    assert_eq!(d.secondary.len(), 1);
+    assert_eq!(d.secondary[0].message, "unclosed `{` here");
+    assert_eq!(d.secondary[0].span, Span::new(0, 1));
+    // a stray closing brace
+    assert_eq!(codes("}"), ["E0201"]);
+}
+
+#[test]
+fn invalid_assignment_target_is_reported() {
+    assert_eq!(codes("a + b = c;"), ["E0203"]);
+}
+
+#[test]
+fn later_sprint_statements_say_so() {
+    for (src, id, sprint) in [
+        ("while (x) y;", "STMT-04", "10"),
+        ("do x; while (y);", "STMT-04", "10"),
+        ("for (;;) x;", "STMT-05", "10"),
+        ("break;", "STMT-06", "10"),
+        ("continue;", "STMT-06", "10"),
+        ("return;", "STMT-07", "11"),
+        ("return 1;", "STMT-07", "11"),
+        ("if (x) break;", "STMT-06", "10"),
+        ("{ return 0; }", "STMT-07", "11"),
+    ] {
+        let r = parse_statement(src);
+        assert!(r.value.is_none(), "{src}");
+        let d = &r.diagnostics[0];
+        assert_eq!(d.code, Some("E0202"), "{src}");
+        assert!(d.message.contains(id), "{src}: {}", d.message);
+        assert!(
+            d.message.contains(&format!("Sprint 00-{sprint}")),
+            "{src}: {}",
+            d.message
+        );
+        assert!(d.message.contains("docs/c-subset.md"), "{src}");
+    }
+    assert_eq!(
+        msg("return 1;"),
+        "`return` is not supported by the parser yet (see docs/c-subset.md, STMT-07; planned for Sprint 00-11)"
+    );
+}
+
+#[test]
+fn statements_outside_the_subset_are_rejected_with_their_row() {
+    for (src, what, id) in [
+        ("switch (x) {}", "`switch`", "STMT-08"),
+        ("case 1: x;", "`case`", "STMT-08"),
+        ("default: x;", "`default`", "STMT-08"),
+        ("goto done;", "`goto`", "STMT-09"),
+        ("done: x;", "a label", "STMT-09"),
+        ("{ done: ; }", "a label", "STMT-09"),
+    ] {
+        let r = parse_statement(src);
+        assert!(r.value.is_none(), "{src}");
+        assert_eq!(r.diagnostics[0].code, Some("E0207"), "{src}");
+        assert_eq!(
+            r.diagnostics[0].message,
+            format!("{what} is not supported by yekc (see docs/c-subset.md, {id})"),
+            "{src}"
+        );
+    }
+    // a conditional expression with a colon is not a label
+    assert_eq!(s("a ? b : c;"), "(expr (?: (id a) (id b) (id c)))");
+}
+
+#[test]
+fn lexical_errors_are_reported_once() {
+    let r = parse_statement("x = @;");
+    assert!(r.value.is_none());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    assert_eq!(r.diagnostics[0].code, Some("E0101"));
+}
+
+// ---- recovery ----------------------------------------------------------------------------
+
+#[test]
+fn block_recovery_reports_every_bad_item_once() {
+    let r = parse_statement("{ x; y +; int a; 1 2; while (z) w; ok; }");
+    assert!(r.value.is_none());
+    let codes: Vec<_> = r.diagnostics.iter().map(|d| d.code.unwrap()).collect();
+    assert_eq!(codes, ["E0201", "E0201", "E0202"]);
+}
+
+#[test]
+fn nested_block_recovery_does_not_cascade() {
+    // the inner block fails but resynchronises at its own `}`: the outer error is reported separately
+    let r = parse_statement("{ { a +; } b +; }");
+    let codes: Vec<_> = r.diagnostics.iter().map(|d| d.code.unwrap()).collect();
+    assert_eq!(codes, ["E0201", "E0201"]);
+
+    // an `else` after a failed block is still part of the same `if`
+    let r = parse_statement("if (a) { x +; } else { y; }");
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let r = parse_statement("if (a) { x; } else { y +; }");
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    // both blocks are reported, each once
+    let r = parse_statement("if (a) { x +; } else { y +; }");
+    let codes: Vec<_> = r.diagnostics.iter().map(|d| d.code.unwrap()).collect();
+    assert_eq!(codes, ["E0201", "E0201"]);
+}
+
+#[test]
+fn recovery_keeps_the_block_boundary() {
+    // the error is at the `}` itself: the block must still close
+    let r = parse_statement("{ x = }");
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    let r = parse_statement("{ int x = }");
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+    // braces inside the skipped region are balanced
+    let r = parse_statement("{ while (x) { a; { b; } } ok; }");
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
+}
+
+#[test]
+fn block_items_sequence() {
+    let r = parse_block_items("int a = 1; a++; { int b; } if (a) a = 2;");
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    let dumps: Vec<String> = r.value.unwrap().iter().map(dump_item).collect();
+    assert_eq!(
+        dumps,
+        [
+            "(decl [int] a = (int 1))",
+            "(expr (post++ (id a)))",
+            "(block (decl [int] b))",
+            "(if (id a) (expr (= (id a) (int 2))))"
+        ]
+    );
+    assert_eq!(parse_block_items("").value.unwrap().len(), 0);
+}
+
+#[test]
+fn block_items_recover_and_terminate() {
+    let r = parse_block_items("int a; int = 1; b +; int c; return 1; d;");
+    assert!(r.value.is_none());
+    let codes: Vec<_> = r.diagnostics.iter().map(|d| d.code.unwrap()).collect();
+    assert_eq!(codes, ["E0201", "E0201", "E0202"]);
+    for src in [
+        "}", "}}}", "{", "{ x", ";;;", "int", "if", "x }", "} x;", "@",
+    ] {
+        let r = parse_block_items(src);
+        assert_eq!(r.value.is_some(), r.diagnostics.is_empty(), "{src:?}");
+    }
+}
+
+#[test]
+fn incremental_api() {
+    let mut p = Parser::new("int a; b; }");
+    assert!(matches!(p.parse_block_item(), Some(BlockItem::Decl(_))));
+    assert!(matches!(p.parse_block_item(), Some(BlockItem::Stmt(_))));
+    assert!(p.parse_block_item().is_none());
+    p.recover_in_block(); // stops before `}`
+    assert!(!p.at_eof());
+    let mut p = Parser::new("{ x; } y");
+    let b = p.parse_compound_statement().unwrap();
+    assert_eq!(b.items.len(), 1);
+    assert!(p.parse_statement().is_none()); // `y` without `;`
+}
+
+#[test]
+fn deep_nesting_and_long_blocks() {
+    let src = format!("{}x;{}", "{".repeat(200), "}".repeat(200));
+    assert!(parse_statement(&src).is_ok());
+    let src = format!("{}x;", "if (a) ".repeat(200));
+    assert!(parse_statement(&src).is_ok());
+    let items: String = (0..2000).map(|i| format!("v{i} = {i}; ")).collect();
+    let r = parse_statement(&format!("{{ {items} }}"));
+    assert!(r.is_ok(), "{:?}", r.diagnostics);
+    let StmtKind::Compound(b) = r.value.unwrap().kind else {
+        panic!()
+    };
+    assert_eq!(b.items.len(), 2000);
+}
+
+// ---- invariants over generated inputs ----------------------------------------------------
+
+#[test]
+fn seeded_random_token_sequences_never_panic_and_keep_invariants() {
+    let toks = [
+        "int", "const", "x", "y", "1", "=", ",", ";", "(", ")", "{", "}", "if", "else", "while",
+        "for", "return", "break", "switch", "goto", ":", "+", "++", "?", "@", "*", "struct",
+    ];
+    let shaped = [
+        "x = 1;",
+        "int a = 2;",
+        "if ( x )",
+        "else",
+        "{",
+        "}",
+        ";",
+        "y ++ ;",
+        "{ }",
+        "if ( a ) b ; else c ;",
+        "a + ;",
+    ];
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let (mut ok, mut failed) = (0, 0);
+    for _ in 0..20_000 {
+        let src = if next() % 2 == 0 {
+            let n = (next() % 8) as usize + 1;
+            (0..n)
+                .map(|_| shaped[(next() % shaped.len() as u64) as usize])
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            let n = (next() % 14) as usize + 1;
+            (0..n)
+                .map(|_| toks[(next() % toks.len() as u64) as usize])
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+
+        let single = parse_statement(&src);
+        match &single.value {
+            Some(st) => {
+                ok += 1;
+                assert!(single.diagnostics.is_empty(), "{src:?}");
+                assert!(st.span.end as usize <= src.len(), "{src:?}");
+            }
+            None => {
+                failed += 1;
+                assert!(
+                    !single.diagnostics.is_empty(),
+                    "{src:?}: failed without a diagnostic"
+                );
+            }
+        }
+
+        // the recovering entry point must terminate and agree about success
+        let many = parse_block_items(&src);
+        assert_eq!(many.value.is_some(), many.diagnostics.is_empty(), "{src:?}");
+        if let Some(items) = &many.value {
+            for w in items.windows(2) {
+                assert!(w[0].span().end <= w[1].span().start, "{src:?}: overlap");
+            }
+        }
+    }
+    assert!(
+        ok > 100 && failed > 100,
+        "generator is degenerate: ok={ok} failed={failed}"
+    );
+}
+
+#[test]
+fn parser_codes_are_documented() {
+    let doc = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/diagnostics.md"
+    ))
+    .unwrap();
+    assert!(
+        doc.contains("| E0207 |"),
+        "E0207 missing from docs/diagnostics.md"
+    );
+}
