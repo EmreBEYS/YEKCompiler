@@ -44,7 +44,7 @@ impl Parser<'_> {
         }
     }
 
-    fn declaration(&mut self) -> PResult<Declaration> {
+    pub(crate) fn declaration(&mut self) -> PResult<Declaration> {
         let specs = self.decl_specs()?;
         let mut declarators = Vec::new();
         if !self.peek().is_punct(Punct::Semi) {

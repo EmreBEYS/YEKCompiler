@@ -1,7 +1,7 @@
 # Parser
 
-`yek-parser` turns tokens into the AST of [ast.md](ast.md). Sprint 00-07 delivered the **expression parser**, Sprint 00-08 the **declaration parser**;
-statements, loops and functions follow in Sprints 09-11.
+`yek-parser` turns tokens into the AST of [ast.md](ast.md). Sprint 00-07 delivered the **expression parser**, Sprint 00-08 the **declaration parser**,
+Sprint 00-09 the **statement parser**; loops and functions follow in Sprints 10-11.
 
 ## API
 | Item | Purpose |
@@ -12,6 +12,9 @@ statements, loops and functions follow in Sprints 09-11.
 | `parse_declaration(src) -> Parsed<Declaration>` | one `declaration` followed by end of input |
 | `parse_declarations(src) -> Parsed<Vec<Declaration>>` | a sequence of declarations; skips to the next `;` after an error, so several errors are reported |
 | `Parser::parse_declaration`, `starts_declaration`, `recover_to_semicolon` | for the statement parser (block items, `for` initialisers) |
+| `parse_statement(src) -> Parsed<Stmt>` | one `statement` followed by end of input; errors inside a block are recovered from |
+| `parse_block_items(src) -> Parsed<Vec<BlockItem>>` | the items between the braces of a block; skips to the next `;` after an error |
+| `Parser::parse_statement`, `parse_compound_statement`, `parse_block_item`, `recover_in_block` | for the function parser (Sprint 11) and the loop parser (Sprint 10) |
 | `Parsed { value, diagnostics }` | `value` is `None` on any error; lexical errors come first, then syntax errors |
 
 ## Method
@@ -28,8 +31,8 @@ statements, loops and functions follow in Sprints 09-11.
 - Parentheses are kept as `Paren`; every node's span covers its operands and the parentheses it owns.
 
 ## Errors
-No recovery inside one expression: the first syntax error ends it and no partial tree is returned (a statement
-parser will resynchronise at `;` / `}` in Sprint 09). A token that the lexer already reported (for example `@`) does
+No recovery inside one expression: the first syntax error ends it and no partial tree is returned (statements and
+declarations resynchronise at `;` / `}`, see below). A token that the lexer already reported (for example `@`) does
 not produce a second diagnostic.
 
 | Code | When |
@@ -40,6 +43,7 @@ not produce a second diagnostic.
 | E0204 | a literal that could not be decoded without the lexer having said why (defensive) |
 | E0205 | a keyword outside the subset used as a specifier: `` `float` is not supported by yekc (see docs/c-subset.md, TYPE-11) `` |
 | E0206 | declaration without a type specifier (`const x;`; implicit `int` is DECL-09) |
+| E0207 | statement outside the subset: `` `goto` is not supported by yekc (see docs/c-subset.md, STMT-09) `` |
 
 ## Not supported yet (E0202)
 | Construct | Row | Sprint |
@@ -74,8 +78,34 @@ recognised yet (grammar ambiguity 1), so `T x;` is not seen as a declaration.
 These give E0202 like the expression constructs above. The AST fields they will fill (`pointers`, `suffixes`) stay empty
 until then.
 
+## Statements (Sprint 00-09, STMT-01 .. STMT-03)
+`statement ::= compound | expression_statement | selection_statement | ...`. Accepted now: `expr;`, the null statement `;`,
+`{ block_item* }` where an item is a declaration (it starts with a specifier keyword, see `starts_declaration`) or a
+statement, and `if (expression) statement [else statement]`. `else` binds to the nearest `if` because the inner `if`
+parses its own `else` first. A declaration is not a statement: `if (x) int y;` is an error, as in C.
+
+**Recovery.** A compound statement parses every item; after an error it skips to just after the next `;` at the
+current brace depth (or stops before the `}` that closes the block) and continues, so one run reports several errors.
+A block that had an error yields no tree. A failed nested block has already resynchronised at its own `}`
+(`Parser::synced`), so the enclosing block does not skip again and an `else` after a failed `then` block is not reported
+as a stray token. Every recovery step consumes at least one token, so the loops terminate.
+
+| Construct | Row | Sprint | Code |
+|---|---|---|---|
+| `while`, `do` | STMT-04 | 10 | E0202 |
+| `for` | STMT-05 | 10 | E0202 |
+| `break`, `continue` | STMT-06 | 10 | E0202 |
+| `return` | STMT-07 | 11 | E0202 |
+| `switch`, `case`, `default` | STMT-08 | - | E0207 |
+| `goto`, labels `name:` | STMT-09 | - | E0207 |
+
+Typedef names are identifiers, so `T x;` inside a block is read as an expression statement and fails with `expected `;``
+until the symbol table exists (grammar ambiguity 1).
+
 ## Tests
 `crates/yek-parser/tests/expr.rs`: operator tables, associativity, spans, every error path, deep nesting (200 levels),
 a seeded sweep of 20,000 random token sequences (never panics, a failure always has a diagnostic, spans nest).
 `crates/yek-parser/tests/decl.rs`: specifier combinations, initializers, spans, every error path and E0202/E0205/E0206,
 recovery (`parse_declarations` terminates and reports each bad declaration once), 500 declarators, and a seeded sweep.
+`crates/yek-parser/tests/stmt.rs`: every statement form, dangling else, spans, every error path, E0202/E0207, recovery
+(no cascades, block boundary kept, termination), 200-deep nesting, a 2,000-item block, and a seeded sweep of 20,000 inputs.

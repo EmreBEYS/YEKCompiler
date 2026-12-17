@@ -14,8 +14,8 @@ pub(crate) type PResult<T> = Result<T, Reported>;
 /// Parser over one source text. Holds the tokens and collects diagnostics.
 ///
 /// Within an expression there is no error recovery: the first syntax error ends the expression
-/// (`None`), because a half-parsed expression has no meaningful tree. Statement-level recovery
-/// arrives with the statement parser (Sprint 00-09).
+/// (`None`), because a half-parsed expression has no meaningful tree. Recovery happens one level up, per
+/// declaration or statement (Sprints 00-08 and 00-09).
 #[derive(Debug)]
 pub struct Parser<'a> {
     source: &'a str,
@@ -23,6 +23,9 @@ pub struct Parser<'a> {
     pos: usize,
     pub(crate) diags: Vec<Diagnostic>,
     lex_spans: Vec<Span>,
+    /// Set by a compound statement that failed but already skipped to its own `}`: the caller must not
+    /// run error recovery again (see `stmt.rs`).
+    pub(crate) synced: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -37,6 +40,7 @@ impl<'a> Parser<'a> {
             pos: 0,
             diags,
             lex_spans,
+            synced: false,
         }
     }
 
@@ -65,10 +69,30 @@ impl<'a> Parser<'a> {
         let _ = self.unexpected("end of expression");
     }
 
+    /// Reports "unexpected token" for whatever follows a complete statement.
+    pub fn report_trailing_statement(&mut self) {
+        let _ = self.unexpected("end of statement");
+    }
+
+    /// Skips one token (used by recovery loops that must make progress).
+    pub fn skip_token(&mut self) {
+        self.bump();
+    }
+
     // ---- token helpers -------------------------------------------------------------------
 
     pub(crate) fn peek(&self) -> Token {
         self.tokens[self.pos.min(self.tokens.len() - 1)]
+    }
+
+    /// The token `n` places after the next one (`0` is [`Parser::peek`]).
+    pub(crate) fn peek_nth(&self, n: usize) -> Token {
+        self.tokens[(self.pos + n).min(self.tokens.len() - 1)]
+    }
+
+    /// Index of the next token; lets recovery code check that it made progress.
+    pub(crate) fn position(&self) -> usize {
+        self.pos
     }
 
     pub(crate) fn bump(&mut self) -> Token {
@@ -112,6 +136,20 @@ impl<'a> Parser<'a> {
         Reported
     }
 
+    /// Like [`Parser::unexpected`], plus a secondary label on the opening delimiter that is still unclosed.
+    pub(crate) fn unexpected_unclosed(&mut self, what: &str, open: Span, label: &str) -> Reported {
+        let e = self.unexpected(what);
+        if !self.lex_spans.contains(&self.peek().span) {
+            if let Some(d) = self.diags.last_mut() {
+                d.secondary.push(yek_diagnostics::Label {
+                    span: open,
+                    message: label.to_string(),
+                });
+            }
+        }
+        e
+    }
+
     /// Records `E0202`: a construct that the grammar has but a later sprint implements.
     pub(crate) fn not_yet(&mut self, span: Span, what: &str, id: &str, sprint: u32) -> Reported {
         self.diags.push(
@@ -139,7 +177,7 @@ impl<'a> Parser<'a> {
         self.assignment().ok()
     }
 
-    fn expression(&mut self) -> PResult<Expr> {
+    pub(crate) fn expression(&mut self) -> PResult<Expr> {
         let first = self.assignment()?;
         if !self.peek().is_punct(Punct::Comma) {
             return Ok(first);
@@ -382,18 +420,7 @@ impl<'a> Parser<'a> {
                 ExprKind::Paren(Box::new(inner)),
                 open.span.merge(close.span),
             )),
-            None => {
-                let e = self.unexpected("`)`");
-                if !self.lex_spans.contains(&self.peek().span) {
-                    if let Some(d) = self.diags.last_mut() {
-                        d.secondary.push(yek_diagnostics::Label {
-                            span: open.span,
-                            message: "unclosed `(` here".to_string(),
-                        });
-                    }
-                }
-                Err(e)
-            }
+            None => Err(self.unexpected_unclosed("`)`", open.span, "unclosed `(` here")),
         }
     }
 
