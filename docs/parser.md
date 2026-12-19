@@ -1,7 +1,7 @@
 # Parser
 
 `yek-parser` turns tokens into the AST of [ast.md](ast.md). Sprint 00-07 delivered the **expression parser**, Sprint 00-08 the **declaration parser**,
-Sprint 00-09 the **statement parser**; loops and functions follow in Sprints 10-11.
+Sprint 00-09 the **statement parser**, Sprint 00-10 the **loops**; functions follow in Sprint 11.
 
 ## API
 | Item | Purpose |
@@ -14,7 +14,7 @@ Sprint 00-09 the **statement parser**; loops and functions follow in Sprints 10-
 | `Parser::parse_declaration`, `starts_declaration`, `recover_to_semicolon` | for the statement parser (block items, `for` initialisers) |
 | `parse_statement(src) -> Parsed<Stmt>` | one `statement` followed by end of input; errors inside a block are recovered from |
 | `parse_block_items(src) -> Parsed<Vec<BlockItem>>` | the items between the braces of a block; skips to the next `;` after an error |
-| `Parser::parse_statement`, `parse_compound_statement`, `parse_block_item`, `recover_in_block` | for the function parser (Sprint 11) and the loop parser (Sprint 10) |
+| `Parser::parse_statement`, `parse_compound_statement`, `parse_block_item`, `recover_in_block` | for the function parser (Sprint 11); loops are reached through `parse_statement` |
 | `Parsed { value, diagnostics }` | `value` is `None` on any error; lexical errors come first, then syntax errors |
 
 ## Method
@@ -92,12 +92,29 @@ as a stray token. Every recovery step consumes at least one token, so the loops 
 
 | Construct | Row | Sprint | Code |
 |---|---|---|---|
-| `while`, `do` | STMT-04 | 10 | E0202 |
-| `for` | STMT-05 | 10 | E0202 |
-| `break`, `continue` | STMT-06 | 10 | E0202 |
 | `return` | STMT-07 | 11 | E0202 |
 | `switch`, `case`, `default` | STMT-08 | - | E0207 |
 | `goto`, labels `name:` | STMT-09 | - | E0207 |
+
+## Loops (Sprint 00-10, STMT-04 .. STMT-06)
+```
+while (expression) statement
+do statement while (expression);
+for ( declaration | [expression] ; [expression] ; [expression] ) statement
+break ;   continue ;
+```
+- The body of a loop is a `statement`, so `while (x) int y;` is an error (a declaration is not a statement); a block body
+  may of course contain declarations.
+- The first clause of `for` is a declaration (`for (int i = 0, j = 1; ...)`, which consumes its own `;`), an expression
+  or empty. The other two clauses may be empty; an empty condition is stored as `None` ("always true"). A comma is
+  allowed inside every clause because each is a full `expression`.
+- Spans: `while`/`for` run from the keyword to the end of the body, `do` from the keyword to the final `;`, `break` and
+  `continue` include the `;`.
+- `break` and `continue` are accepted anywhere. Whether they are inside a loop is a semantic check (Sprint 16).
+- Recovery works as for `if`: when the body is a block that failed, the block has already resynchronised at its own
+  `}`, so the loop is still completed (`do { x +; } while (a);` reports one error, not two).
+- A `for` declaration that uses a later-sprint feature (`static`, a pointer declarator, ...) gives E0202 from the
+  declaration parser.
 
 Typedef names are identifiers, so `T x;` inside a block is read as an expression statement and fails with `expected `;``
 until the symbol table exists (grammar ambiguity 1).
@@ -108,4 +125,5 @@ a seeded sweep of 20,000 random token sequences (never panics, a failure always 
 `crates/yek-parser/tests/decl.rs`: specifier combinations, initializers, spans, every error path and E0202/E0205/E0206,
 recovery (`parse_declarations` terminates and reports each bad declaration once), 500 declarators, and a seeded sweep.
 `crates/yek-parser/tests/stmt.rs`: every statement form, dangling else, spans, every error path, E0202/E0207, recovery
-(no cascades, block boundary kept, termination), 200-deep nesting, a 2,000-item block, and a seeded sweep of 20,000 inputs.
+(no cascades, block boundary kept, termination), 200-deep nesting, a 2,000-item block, and a seeded sweep of 20,000 inputs. Sprint 00-10 adds every loop form, the spans of all `for` clauses, loop
+error messages, recovery inside and after loops, and 200-deep nesting of each loop kind.

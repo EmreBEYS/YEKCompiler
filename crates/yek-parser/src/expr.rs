@@ -15,7 +15,7 @@ pub(crate) type PResult<T> = Result<T, Reported>;
 ///
 /// Within an expression there is no error recovery: the first syntax error ends the expression
 /// (`None`), because a half-parsed expression has no meaningful tree. Recovery happens one level up, per
-/// declaration or statement (Sprints 00-08 and 00-09).
+/// declaration or statement (Sprints 00-08 to 00-10).
 #[derive(Debug)]
 pub struct Parser<'a> {
     source: &'a str,

@@ -1,5 +1,8 @@
 //! Recursive-descent / precedence-climbing parser producing the AST. (Sprints 00-07..00-11)
 //!
+//! Sprint 00-10 adds the **loops** (STMT-04 .. STMT-06): `while`, `do ... while`, `for`, `break` and
+//! `continue`, reached through [`parse_statement`] and [`parse_block_items`].
+//!
 //! Sprint 00-09 adds the **statement parser** (STMT-01 .. STMT-03): expression and null statements,
 //! compound statements with mixed declarations, and `if`/`else`; see [`parse_statement`] and
 //! [`parse_block_items`].

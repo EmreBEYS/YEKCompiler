@@ -1,14 +1,15 @@
-//! Statement parsing: expression and null statements, compound statements and `if`/`else` (Sprint 00-09).
+//! Statement parsing: expression and null statements, compound statements, `if`/`else` (Sprint 00-09)
+//! and loops with `break`/`continue` (Sprint 00-10).
 //!
-//! Implemented now (STMT-01 .. STMT-03). Loops, `break`/`continue` (Sprint 00-10) and `return`
-//! (Sprint 00-11) are in the grammar but report E0202; `switch`/`case`/`default`, `goto` and labels are
-//! outside the subset (E0207).
+//! Implemented now (STMT-01 .. STMT-06). `return` (Sprint 00-11) is in the grammar but reports E0202;
+//! `switch`/`case`/`default`, `goto` and labels are outside the subset (E0207). Whether `break` and
+//! `continue` sit inside a loop is a semantic check (Sprint 16), not a syntactic one.
 //!
 //! Error recovery is per block item: after a syntax error the parser skips to the next `;` (or to the
 //! `}` that closes the block) and goes on, so one run reports several errors. A statement or block that
 //! had an error yields no tree.
 
-use yek_ast::{Block, BlockItem, Span, Stmt, StmtKind};
+use yek_ast::{Block, BlockItem, ForInit, Span, Stmt, StmtKind};
 use yek_diagnostics::Diagnostic;
 use yek_lexer::{Keyword, Punct, TokenKind};
 
@@ -80,20 +81,12 @@ impl Parser<'_> {
                 Ok(Stmt::new(StmtKind::Expr(None), t.span))
             }
             TokenKind::Keyword(Keyword::If) => self.if_statement(),
-            TokenKind::Keyword(Keyword::While) => {
-                Err(self.not_yet(t.span, "a `while` loop", "STMT-04", 10))
-            }
-            TokenKind::Keyword(Keyword::Do) => {
-                Err(self.not_yet(t.span, "a `do` loop", "STMT-04", 10))
-            }
-            TokenKind::Keyword(Keyword::For) => {
-                Err(self.not_yet(t.span, "a `for` loop", "STMT-05", 10))
-            }
-            TokenKind::Keyword(Keyword::Break) => {
-                Err(self.not_yet(t.span, "`break`", "STMT-06", 10))
-            }
+            TokenKind::Keyword(Keyword::While) => self.while_statement(),
+            TokenKind::Keyword(Keyword::Do) => self.do_statement(),
+            TokenKind::Keyword(Keyword::For) => self.for_statement(),
+            TokenKind::Keyword(Keyword::Break) => self.jump_statement(StmtKind::Break, "break"),
             TokenKind::Keyword(Keyword::Continue) => {
-                Err(self.not_yet(t.span, "`continue`", "STMT-06", 10))
+                self.jump_statement(StmtKind::Continue, "continue")
             }
             TokenKind::Keyword(Keyword::Return) => {
                 Err(self.not_yet(t.span, "`return`", "STMT-07", 11))
@@ -157,6 +150,136 @@ impl Parser<'_> {
                 self.synced = true;
                 Err(Reported)
             }
+        }
+    }
+
+    /// `'(' expression ')'` after `while`; returns the condition.
+    fn paren_condition(&mut self, kw: &str) -> PResult<yek_ast::Expr> {
+        let Some(open) = self.eat(Punct::LParen) else {
+            return Err(self.unexpected(&format!("`(` after `{kw}`")));
+        };
+        let cond = self.expression()?;
+        if self.eat(Punct::RParen).is_none() {
+            return Err(self.unexpected_unclosed("`)`", open.span, "unclosed `(` here"));
+        }
+        Ok(cond)
+    }
+
+    /// Parses a loop body. `Ok(None)` means the body failed inside a block that has already
+    /// resynchronised, so the caller still parses the rest of the loop (no cascading errors).
+    fn loop_body(&mut self) -> PResult<Option<Stmt>> {
+        self.synced = false;
+        match self.statement() {
+            Ok(b) => Ok(Some(b)),
+            Err(Reported) if self.synced => Ok(None),
+            Err(Reported) => Err(Reported),
+        }
+    }
+
+    /// `'while' '(' expression ')' statement`
+    fn while_statement(&mut self) -> PResult<Stmt> {
+        let kw = self.bump();
+        let cond = self.paren_condition("while")?;
+        match self.loop_body()? {
+            Some(body) => {
+                let span = kw.span.merge(body.span);
+                Ok(Stmt::new(
+                    StmtKind::While {
+                        cond,
+                        body: Box::new(body),
+                    },
+                    span,
+                ))
+            }
+            None => Err(Reported),
+        }
+    }
+
+    /// `'do' statement 'while' '(' expression ')' ';'`
+    fn do_statement(&mut self) -> PResult<Stmt> {
+        let kw = self.bump();
+        let body = self.loop_body()?;
+        if !self.peek().is_keyword(Keyword::While) {
+            return Err(self.unexpected("`while` after the body of `do`"));
+        }
+        self.bump();
+        let cond = self.paren_condition("while")?;
+        let Some(semi) = self.eat(Punct::Semi) else {
+            return Err(self.unexpected("`;` after `do ... while (...)`"));
+        };
+        match body {
+            Some(body) => Ok(Stmt::new(
+                StmtKind::DoWhile {
+                    body: Box::new(body),
+                    cond,
+                },
+                kw.span.merge(semi.span),
+            )),
+            None => {
+                self.synced = true;
+                Err(Reported)
+            }
+        }
+    }
+
+    /// `'for' '(' ( declaration | [expression] ';' ) [expression] ';' [expression] ')' statement`
+    fn for_statement(&mut self) -> PResult<Stmt> {
+        let kw = self.bump();
+        let Some(open) = self.eat(Punct::LParen) else {
+            return Err(self.unexpected("`(` after `for`"));
+        };
+        let init = if self.starts_declaration() {
+            // the declaration consumes its own `;`
+            ForInit::Decl(Box::new(self.declaration()?))
+        } else if self.eat(Punct::Semi).is_some() {
+            ForInit::Expr(None)
+        } else {
+            let e = self.expression()?;
+            if self.eat(Punct::Semi).is_none() {
+                return Err(self.unexpected("`;` after the first `for` clause"));
+            }
+            ForInit::Expr(Some(e))
+        };
+        let cond = if self.eat(Punct::Semi).is_some() {
+            None
+        } else {
+            let e = self.expression()?;
+            if self.eat(Punct::Semi).is_none() {
+                return Err(self.unexpected("`;` after the `for` condition"));
+            }
+            Some(e)
+        };
+        let step = if self.peek().is_punct(Punct::RParen) {
+            None
+        } else {
+            Some(self.expression()?)
+        };
+        if self.eat(Punct::RParen).is_none() {
+            return Err(self.unexpected_unclosed("`)`", open.span, "unclosed `(` here"));
+        }
+        match self.loop_body()? {
+            Some(body) => {
+                let span = kw.span.merge(body.span);
+                Ok(Stmt::new(
+                    StmtKind::For {
+                        init,
+                        cond,
+                        step,
+                        body: Box::new(body),
+                    },
+                    span,
+                ))
+            }
+            None => Err(Reported),
+        }
+    }
+
+    /// `'break' ';'` and `'continue' ';'`
+    fn jump_statement(&mut self, kind: StmtKind, name: &str) -> PResult<Stmt> {
+        let kw = self.bump();
+        match self.eat(Punct::Semi) {
+            Some(semi) => Ok(Stmt::new(kind, kw.span.merge(semi.span))),
+            None => Err(self.unexpected(&format!("`;` after `{name}`"))),
         }
     }
 

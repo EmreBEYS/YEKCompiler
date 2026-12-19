@@ -78,9 +78,9 @@ Scope: `IN` = in V1 (1.0.0), status `PLANNED` until implemented. `OUT` = not in 
 | STMT-01 | Expression statement, null statement | IN | 09 | DONE |
 | STMT-02 | Compound statement (block) with mixed declarations and statements | IN | 09 | DONE |
 | STMT-03 | `if` / `else` | IN | 09 | DONE |
-| STMT-04 | `while`, `do ... while` | IN | 10 | PLANNED |
-| STMT-05 | `for` (including a declaration in the first clause) | IN | 10 | PLANNED |
-| STMT-06 | `break`, `continue` | IN | 10 | PLANNED |
+| STMT-04 | `while`, `do ... while` | IN | 10 | DONE |
+| STMT-05 | `for` (including a declaration in the first clause) | IN | 10 | DONE |
+| STMT-06 | `break`, `continue` | IN | 10 | DONE |
 | STMT-07 | `return` | IN | 11 | PLANNED |
 | STMT-08 | `switch` / `case` / `default` | OUT | - | Candidate for revisit at Sprint 39; lowering needs jump tables |
 | STMT-09 | `goto` and labels | OUT | - | Irreducible control flow complicates the CFG work |
