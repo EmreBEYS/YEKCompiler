@@ -62,8 +62,8 @@ Scope: `IN` = in V1 (1.0.0), status `PLANNED` until implemented. `OUT` = not in 
 | ID | Feature | Scope | Sprint | Status / reason |
 |---|---|---|---|---|
 | DECL-01 | Local variable declarations with scalar initializers | IN | 08 | DONE |
-| DECL-02 | Function definitions (prototype style), recursion | IN | 11 | PLANNED |
-| DECL-03 | Function prototypes (declarations), `(void)` parameter list | IN | 11 | PLANNED |
+| DECL-02 | Function definitions (prototype style), recursion | IN | 11 | DONE |
+| DECL-03 | Function prototypes (declarations), `(void)` parameter list | IN | 11 | DONE |
 | DECL-04 | File-scope variables | IN | 29 | PLANNED |
 | DECL-05 | `static` (file scope: internal linkage; block scope: static storage) and `extern` | IN | 29 | PLANNED |
 | DECL-06 | Brace initializers for arrays and structs (positional, no designators) | IN | 29 | PLANNED |
@@ -81,7 +81,7 @@ Scope: `IN` = in V1 (1.0.0), status `PLANNED` until implemented. `OUT` = not in 
 | STMT-04 | `while`, `do ... while` | IN | 10 | DONE |
 | STMT-05 | `for` (including a declaration in the first clause) | IN | 10 | DONE |
 | STMT-06 | `break`, `continue` | IN | 10 | DONE |
-| STMT-07 | `return` | IN | 11 | PLANNED |
+| STMT-07 | `return` | IN | 11 | DONE |
 | STMT-08 | `switch` / `case` / `default` | OUT | - | Candidate for revisit at Sprint 39; lowering needs jump tables |
 | STMT-09 | `goto` and labels | OUT | - | Irreducible control flow complicates the CFG work |
 
@@ -96,7 +96,7 @@ Scope: `IN` = in V1 (1.0.0), status `PLANNED` until implemented. `OUT` = not in 
 | EXPR-06 | Assignment `=` and compound assignment (`+=` ... `\|=`) | IN | 07 | DONE |
 | EXPR-07 | Prefix and postfix `++` / `--` | IN | 07 | DONE |
 | EXPR-08 | Conditional `?:` and comma operator | IN | 07 | DONE |
-| EXPR-09 | Function call | IN | 11 | PLANNED |
+| EXPR-09 | Function call | IN | 11 | DONE |
 | EXPR-10 | Casts, `sizeof` (type and expression) | IN | 15 | PLANNED |
 | EXPR-11 | Integer promotions and usual arithmetic conversions (ISO 6.3.1) | IN | 15 | PLANNED |
 | EXPR-12 | `&` address-of, `*` dereference, subscript `[]`, pointer arithmetic | IN | 28 | PLANNED |

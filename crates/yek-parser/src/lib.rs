@@ -1,5 +1,9 @@
 //! Recursive-descent / precedence-climbing parser producing the AST. (Sprints 00-07..00-11)
 //!
+//! Sprint 00-11 adds the **function parser** (DECL-02, DECL-03, STMT-07, EXPR-09): calls, `return`,
+//! function declarators with parameter lists, function definitions and the file-level
+//! [`parse_translation_unit`].
+//!
 //! Sprint 00-10 adds the **loops** (STMT-04 .. STMT-06): `while`, `do ... while`, `for`, `break` and
 //! `continue`, reached through [`parse_statement`] and [`parse_block_items`].
 //!
@@ -22,7 +26,7 @@ mod decl;
 mod expr;
 mod stmt;
 
-use yek_ast::{BlockItem, Declaration, Expr, Stmt};
+use yek_ast::{BlockItem, Declaration, Expr, Span, Stmt, TranslationUnit};
 use yek_diagnostics::Diagnostic;
 
 pub use expr::Parser;
@@ -160,6 +164,44 @@ pub fn parse_block_items(source: &str) -> Parsed<Vec<BlockItem>> {
     let failed = failed || !diagnostics.is_empty();
     Parsed {
         value: if failed { None } else { Some(items) },
+        diagnostics,
+    }
+}
+
+/// Parses `source` as a whole file (`translation_unit`): function definitions, prototypes and
+/// declarations. After an error the parser skips to the next `;` outside braces (or past the closing
+/// `}` of a body) and goes on; `value` is `None` if there was any error.
+pub fn parse_translation_unit(source: &str) -> Parsed<TranslationUnit> {
+    let mut p = Parser::new(source);
+    let mut items = Vec::new();
+    let mut failed = false;
+    while !p.at_eof() {
+        let before = p.position();
+        match p.parse_external_declaration() {
+            Some(item) => items.push(item),
+            None => {
+                failed = true;
+                if !p.synced {
+                    p.recover_top_level();
+                }
+                if p.position() == before {
+                    p.skip_token(); // always make progress
+                }
+            }
+        }
+    }
+    let diagnostics = p.into_diagnostics();
+    let failed = failed || !diagnostics.is_empty();
+    let end = u32::try_from(source.len()).unwrap_or(u32::MAX);
+    Parsed {
+        value: if failed {
+            None
+        } else {
+            Some(TranslationUnit {
+                items,
+                span: Span::new(0, end),
+            })
+        },
         diagnostics,
     }
 }

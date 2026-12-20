@@ -1,4 +1,4 @@
-//! Statement parser tests (Sprints 00-09 and 00-10): STMT-01 .. STMT-06, errors, recovery and invariants.
+//! Statement parser tests (Sprints 00-09 to 00-11): STMT-01 .. STMT-07, errors, recovery and invariants.
 
 use yek_ast::dump::{dump_declaration, dump_stmt};
 use yek_ast::{BlockItem, Span, StmtKind};
@@ -187,12 +187,12 @@ fn invalid_assignment_target_is_reported() {
 
 #[test]
 fn later_sprint_statements_say_so() {
+    // `return` was the last statement waiting for a later sprint (Sprint 00-11); expressions still wait
     for (src, id, sprint) in [
-        ("return;", "STMT-07", "11"),
-        ("return 1;", "STMT-07", "11"),
-        ("while (x) return 1;", "STMT-07", "11"),
-        ("for (;;) { return; }", "STMT-07", "11"),
-        ("{ return 0; }", "STMT-07", "11"),
+        ("*p;", "EXPR-12", "28"),
+        ("a[1];", "EXPR-12", "28"),
+        ("return *p;", "EXPR-12", "28"),
+        ("while (x) return a.b;", "EXPR-13", "29"),
     ] {
         let r = parse_statement(src);
         assert!(r.value.is_none(), "{src}");
@@ -206,10 +206,6 @@ fn later_sprint_statements_say_so() {
         );
         assert!(d.message.contains("docs/c-subset.md"), "{src}");
     }
-    assert_eq!(
-        msg("return 1;"),
-        "`return` is not supported by the parser yet (see docs/c-subset.md, STMT-07; planned for Sprint 00-11)"
-    );
 }
 
 #[test]
@@ -247,7 +243,7 @@ fn lexical_errors_are_reported_once() {
 
 #[test]
 fn block_recovery_reports_every_bad_item_once() {
-    let r = parse_statement("{ x; y +; int a; 1 2; return z; ok; }");
+    let r = parse_statement("{ x; y +; int a; 1 2; *z; ok; }");
     assert!(r.value.is_none());
     let codes: Vec<_> = r.diagnostics.iter().map(|d| d.code.unwrap()).collect();
     assert_eq!(codes, ["E0201", "E0201", "E0202"]);
@@ -302,7 +298,7 @@ fn block_items_sequence() {
 
 #[test]
 fn block_items_recover_and_terminate() {
-    let r = parse_block_items("int a; int = 1; b +; int c; return 1; d;");
+    let r = parse_block_items("int a; int = 1; b +; int c; *p; d;");
     assert!(r.value.is_none());
     let codes: Vec<_> = r.diagnostics.iter().map(|d| d.code.unwrap()).collect();
     assert_eq!(codes, ["E0201", "E0201", "E0202"]);
@@ -368,6 +364,9 @@ fn seeded_random_token_sequences_never_panic_and_keep_invariants() {
         "do x ; while ( y ) ;",
         "for ( i = 0 ; i < 3 ; i ++ ) { break ; }",
         "continue ;",
+        "return ;",
+        "return x + 1 ;",
+        "f ( x , y ) ;",
     ];
     let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut next = || {
@@ -627,7 +626,7 @@ fn loop_recovery_inside_blocks() {
     let r = parse_statement("{ if (a) while (b) { x +; } else y; }");
     assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
 
-    let r = parse_block_items("while (a) b; return; for (;;) c; break;");
+    let r = parse_block_items("while (a) b; *p; for (;;) c; break;");
     assert!(r.value.is_none());
     let codes: Vec<_> = r.diagnostics.iter().map(|d| d.code.unwrap()).collect();
     assert_eq!(codes, ["E0202"]);
@@ -648,4 +647,57 @@ fn deep_loop_nesting() {
     assert!(parse_statement(&src).is_ok());
     let src = format!("{}x;{}", "do ".repeat(200), " while (a);".repeat(200));
     assert!(parse_statement(&src).is_ok());
+}
+
+// ---- return and calls in statements (Sprint 00-11) -----------------------------------------
+
+#[test]
+fn return_statements() {
+    assert_eq!(s("return;"), "(return)");
+    assert_eq!(s("return 0;"), "(return (int 0))");
+    assert_eq!(s("return a, b;"), "(return (comma (id a) (id b)))");
+    assert_eq!(
+        s("return f(a + 1, b);"),
+        "(return (call (id f) (+ (id a) (int 1)) (id b)))"
+    );
+    assert_eq!(
+        s("if (x) return 1; else return;"),
+        "(if (id x) (return (int 1)) (return))"
+    );
+    assert_eq!(s("while (x) return;"), "(while (id x) (return))");
+    assert_eq!(s("{ return; }"), "(block (return))");
+}
+
+#[test]
+fn return_spans_include_the_semicolon() {
+    let st = parse_statement("  return 1 ;").value.unwrap();
+    assert_eq!((st.span.start, st.span.end), (2, 12));
+    let st = parse_statement("return;").value.unwrap();
+    assert_eq!((st.span.start, st.span.end), (0, 7));
+}
+
+#[test]
+fn return_errors() {
+    assert_eq!(msg("return"), "expected an expression, found end of input");
+    assert_eq!(
+        msg("return 1"),
+        "expected `;` after `return`, found end of input"
+    );
+    assert_eq!(msg("return 1 2;"), "expected `;` after `return`, found `2`");
+    assert_eq!(codes("return +;"), ["E0201"]);
+    assert_eq!(codes("return a = ;"), ["E0201"]);
+}
+
+#[test]
+fn return_recovery_in_blocks() {
+    let r = parse_statement("{ return +; return 1 2; ok; return; }");
+    let c: Vec<_> = r.diagnostics.iter().map(|d| d.code.unwrap()).collect();
+    assert_eq!(c, ["E0201", "E0201"]);
+}
+
+#[test]
+fn calls_as_statements() {
+    assert_eq!(s("f();"), "(expr (call (id f)))");
+    assert_eq!(s("f(1)(2);"), "(expr (call (call (id f) (int 1)) (int 2)))");
+    assert_eq!(s("x = f(y);"), "(expr (= (id x) (call (id f) (id y))))");
 }

@@ -80,3 +80,42 @@ fn missing_file_exits_one() {
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stderr).contains("cannot read"));
 }
+
+#[test]
+fn syntax_error_is_rendered_with_location_and_exits_one() {
+    let f = temp_c(
+        "syntax.c",
+        "int main(void) {
+    return 0
+}
+",
+    );
+    let path = f.to_str().unwrap();
+    let o = yekc(&[path]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("error[E0201]: expected `;` after `return`, found `}`"),
+        "{err}"
+    );
+    assert!(err.contains(&format!("{path}:3:1")), "{err}");
+    assert!(!err.contains("not implemented"), "{err}");
+}
+
+#[test]
+fn several_functions_parse_and_reach_the_unimplemented_stage() {
+    let f = temp_c(
+        "funcs.c",
+        "int add(int a, int b);
+int fact(int n) { if (n <= 1) return 1; return n * fact(n - 1); }
+int main(void) { return add(fact(3), 1); }
+",
+    );
+    let o = yekc(&[f.to_str().unwrap()]);
+    assert_eq!(
+        o.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}

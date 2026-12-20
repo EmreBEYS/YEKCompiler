@@ -1,7 +1,7 @@
 //! Statement parsing: expression and null statements, compound statements, `if`/`else` (Sprint 00-09)
 //! and loops with `break`/`continue` (Sprint 00-10).
 //!
-//! Implemented now (STMT-01 .. STMT-06). `return` (Sprint 00-11) is in the grammar but reports E0202;
+//! Implemented now (STMT-01 .. STMT-07, `return` since Sprint 00-11);
 //! `switch`/`case`/`default`, `goto` and labels are outside the subset (E0207). Whether `break` and
 //! `continue` sit inside a loop is a semantic check (Sprint 16), not a syntactic one.
 //!
@@ -88,9 +88,7 @@ impl Parser<'_> {
             TokenKind::Keyword(Keyword::Continue) => {
                 self.jump_statement(StmtKind::Continue, "continue")
             }
-            TokenKind::Keyword(Keyword::Return) => {
-                Err(self.not_yet(t.span, "`return`", "STMT-07", 11))
-            }
+            TokenKind::Keyword(Keyword::Return) => self.return_statement(),
             TokenKind::Keyword(k) if k.unsupported_feature().is_some_and(is_stmt_row) => {
                 let id = k.unsupported_feature().unwrap_or("STMT-08");
                 Err(self.unsupported_statement(t.span, &format!("`{}`", k.as_str()), id))
@@ -274,6 +272,20 @@ impl Parser<'_> {
         }
     }
 
+    /// `'return' [ expression ] ';'`
+    fn return_statement(&mut self) -> PResult<Stmt> {
+        let kw = self.bump();
+        let value = if self.peek().is_punct(Punct::Semi) {
+            None
+        } else {
+            Some(self.expression()?)
+        };
+        match self.eat(Punct::Semi) {
+            Some(semi) => Ok(Stmt::new(StmtKind::Return(value), kw.span.merge(semi.span))),
+            None => Err(self.unexpected("`;` after `return`")),
+        }
+    }
+
     /// `'break' ';'` and `'continue' ';'`
     fn jump_statement(&mut self, kind: StmtKind, name: &str) -> PResult<Stmt> {
         let kw = self.bump();
@@ -302,7 +314,7 @@ impl Parser<'_> {
     }
 
     /// `compound_statement`: parses every item, recovering after each bad one, and consumes the `}`.
-    fn compound(&mut self) -> PResult<Block> {
+    pub(crate) fn compound(&mut self) -> PResult<Block> {
         let open = self.bump();
         let mut items = Vec::new();
         let mut failed = false;

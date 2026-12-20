@@ -271,7 +271,6 @@ fn keywords_are_not_expressions() {
 #[test]
 fn later_sprint_constructs_say_so() {
     for (src, id) in [
-        ("f(1)", "EXPR-09"),
         ("a[1]", "EXPR-12"),
         ("a.b", "EXPR-13"),
         ("a->b", "EXPR-13"),
@@ -289,10 +288,10 @@ fn later_sprint_constructs_say_so() {
         assert!(msg.contains(id), "{src}: {msg}");
         assert!(msg.contains("docs/c-subset.md"), "{src}: {msg}");
     }
-    let (_, msg) = err("f(1)");
+    let (_, msg) = err("a[1]");
     assert_eq!(
         msg,
-        "a function call is not supported by the parser yet (see docs/c-subset.md, EXPR-09; planned for Sprint 00-11)"
+        "the subscript operator `[]` is not supported by the parser yet (see docs/c-subset.md, EXPR-12; planned for Sprint 00-28)"
     );
 }
 
@@ -408,4 +407,80 @@ fn parser_codes_are_documented() {
             "{code} missing from docs/diagnostics.md"
         );
     }
+}
+
+// ---- function calls (Sprint 00-11, EXPR-09) -------------------------------------------------
+
+#[test]
+fn function_calls() {
+    assert_eq!(d("f()"), "(call (id f))");
+    assert_eq!(d("f(1)"), "(call (id f) (int 1))");
+    assert_eq!(
+        d("f(1, a + 2, g(3))"),
+        "(call (id f) (int 1) (+ (id a) (int 2)) (call (id g) (int 3)))"
+    );
+    // a comma between arguments separates them; a parenthesised comma is the operator
+    assert_eq!(
+        d("f((a, b))"),
+        "(call (id f) (paren (comma (id a) (id b))))"
+    );
+    // calls chain and bind tighter than unary and binary operators
+    assert_eq!(d("f(1)(2)"), "(call (call (id f) (int 1)) (int 2))");
+    assert_eq!(
+        d("-f(1) + g()"),
+        "(+ (u- (call (id f) (int 1))) (call (id g)))"
+    );
+    assert_eq!(d("f(1)++"), "(post++ (call (id f) (int 1)))");
+    assert_eq!(d("(f)(1)"), "(call (paren (id f)) (int 1))");
+    // an argument is an assignment_expr
+    assert_eq!(
+        d("f(a = 1, b ? c : d)"),
+        "(call (id f) (= (id a) (int 1)) (?: (id b) (id c) (id d)))"
+    );
+    // a call can be assigned to (sema rejects it: not an lvalue)
+    assert_eq!(d("f() = 1"), "(= (call (id f)) (int 1))");
+}
+
+#[test]
+fn call_spans() {
+    let src = "  f( 1 , 2 ) ";
+    let e = parse_expression(src).value.unwrap();
+    assert_eq!((e.span.start, e.span.end), (2, 12));
+    if let ExprKind::Call { callee, args } = &e.kind {
+        assert_eq!((callee.span.start, callee.span.end), (2, 3));
+        assert_eq!(args.len(), 2);
+        assert_eq!((args[1].span.start, args[1].span.end), (9, 10));
+    } else {
+        panic!("not a call: {e:?}");
+    }
+}
+
+#[test]
+fn call_errors() {
+    assert_eq!(err("f(").1, "expected an expression, found end of input");
+    assert_eq!(
+        err("f(1").1,
+        "expected `,` or `)` in the argument list, found end of input"
+    );
+    assert_eq!(
+        err("f(1 2)").1,
+        "expected `,` or `)` in the argument list, found `2`"
+    );
+    assert_eq!(err("f(1,)").1, "expected an expression, found `)`");
+    assert_eq!(err("f(,1)").1, "expected an expression, found `,`");
+    // the unclosed parenthesis is pointed at
+    let r = parse_expression("f(1");
+    assert_eq!(r.diagnostics[0].secondary.len(), 1);
+    assert_eq!(r.diagnostics[0].secondary[0].message, "unclosed `(` here");
+    // an error inside an argument is reported once
+    assert_eq!(parse_expression("f(1 +, 2)").diagnostics.len(), 1);
+}
+
+#[test]
+fn deeply_nested_calls() {
+    let n = 200;
+    let src = format!("{}x{}", "f(".repeat(n), ")".repeat(n));
+    assert!(parse_expression(&src).is_ok());
+    let src = format!("f{}", "()".repeat(500));
+    assert!(parse_expression(&src).is_ok());
 }

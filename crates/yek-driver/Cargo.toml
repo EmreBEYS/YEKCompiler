@@ -13,3 +13,4 @@ workspace = true
 [dependencies]
 yek-diagnostics = { path = "../yek-diagnostics" }
 yek-lexer = { path = "../yek-lexer" }
+yek-parser = { path = "../yek-parser" }

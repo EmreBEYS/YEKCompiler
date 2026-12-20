@@ -1,4 +1,5 @@
-//! Declaration parsing: specifiers, declarators and initializers (Sprint 00-08).
+//! Declaration parsing: specifiers, declarators and initializers (Sprint 00-08), function declarators,
+//! parameter lists and function definitions (Sprint 00-11).
 //!
 //! Implemented now (DECL-01): `declaration_specifiers` made of `void char short int long signed unsigned
 //! _Bool const`, a list of `init_declarator`s with a plain name, and scalar initializers (`= assignment_expr`).
@@ -6,7 +7,8 @@
 //! feature row; keywords outside the subset are reported with E0205.
 
 use yek_ast::{
-    DeclSpecs, Declaration, Declarator, Ident, InitDeclarator, Initializer, InitializerKind, Span,
+    DeclSpecs, Declaration, Declarator, DeclaratorSuffix, ExternalDecl, FunctionDef, Ident,
+    InitDeclarator, Initializer, InitializerKind, ParamDeclarator, ParamList, Parameter, Span,
     Spanned, TypeQualifier, TypeSpecifier,
 };
 use yek_diagnostics::Diagnostic;
@@ -34,6 +36,35 @@ impl Parser<'_> {
         self.declaration().ok()
     }
 
+    /// `external_declaration`. The first error ends it (`None`); a function body recovers on its own.
+    pub fn parse_external_declaration(&mut self) -> Option<ExternalDecl> {
+        self.synced = false;
+        self.external_declaration().ok()
+    }
+
+    /// Error recovery at file level: skips to just after the next `;` outside braces, or just after the
+    /// `}` that closes a body or braced type (and a `;` right after it), or to end of input.
+    pub fn recover_top_level(&mut self) {
+        let mut depth = 0usize;
+        loop {
+            let t = self.bump();
+            match t.kind {
+                TokenKind::Eof => return,
+                TokenKind::Punct(Punct::LBrace) => depth += 1,
+                TokenKind::Punct(Punct::RBrace) => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        // `struct s { ... };`: the `;` belongs to the construct being skipped
+                        self.eat(Punct::Semi);
+                        return;
+                    }
+                }
+                TokenKind::Punct(Punct::Semi) if depth == 0 => return,
+                _ => {}
+            }
+        }
+    }
+
     /// Error recovery: skips tokens up to and including the next `;`, or to end of input.
     pub fn recover_to_semicolon(&mut self) {
         loop {
@@ -46,10 +77,50 @@ impl Parser<'_> {
 
     pub(crate) fn declaration(&mut self) -> PResult<Declaration> {
         let specs = self.decl_specs()?;
+        self.declaration_rest(specs, None)
+    }
+
+    /// `external_declaration ::= function_definition | declaration`
+    ///
+    /// Both start with `declaration_specifiers declarator`; a `{` right after a declarator that is a
+    /// plain function (`name(params)`) makes it a definition.
+    pub(crate) fn external_declaration(&mut self) -> PResult<ExternalDecl> {
+        let specs = self.decl_specs()?;
+        if self.peek().is_punct(Punct::Semi) {
+            return self
+                .declaration_rest(specs, None)
+                .map(ExternalDecl::Declaration);
+        }
+        let first = self.declarator()?;
+        if self.peek().is_punct(Punct::LBrace) && is_plain_function(&first) {
+            let body = self.compound()?;
+            let span = specs.span.merge(body.span);
+            return Ok(ExternalDecl::Function(FunctionDef {
+                specs,
+                declarator: first,
+                body,
+                span,
+            }));
+        }
+        self.declaration_rest(specs, Some(first))
+            .map(ExternalDecl::Declaration)
+    }
+
+    /// The part of a declaration after the specifiers; `first` is a declarator already parsed.
+    fn declaration_rest(
+        &mut self,
+        specs: DeclSpecs,
+        first: Option<Declarator>,
+    ) -> PResult<Declaration> {
         let mut declarators = Vec::new();
-        if !self.peek().is_punct(Punct::Semi) {
+        if first.is_some() || !self.peek().is_punct(Punct::Semi) {
+            let mut next = first;
             loop {
-                declarators.push(self.init_declarator()?);
+                let declarator = match next.take() {
+                    Some(d) => d,
+                    None => self.declarator()?,
+                };
+                declarators.push(self.init_declarator_rest(declarator)?);
                 if self.eat(Punct::Comma).is_none() {
                     break;
                 }
@@ -134,9 +205,8 @@ impl Parser<'_> {
         Ok(specs)
     }
 
-    /// `init_declarator ::= declarator [ '=' initializer ]`
-    fn init_declarator(&mut self) -> PResult<InitDeclarator> {
-        let declarator = self.declarator()?;
+    /// `init_declarator ::= declarator [ '=' initializer ]`, after the declarator.
+    fn init_declarator_rest(&mut self, declarator: Declarator) -> PResult<InitDeclarator> {
         let init = if self.eat(Punct::Assign).is_some() {
             Some(self.initializer()?)
         } else {
@@ -152,7 +222,8 @@ impl Parser<'_> {
         })
     }
 
-    /// `declarator ::= IDENT`: pointers, arrays and function suffixes arrive in later sprints.
+    /// `declarator ::= IDENT { declarator_suffix }`: pointers and array suffixes arrive in Sprint 28.
+    /// A `( ... )` suffix is a parameter list (a function declarator).
     fn declarator(&mut self) -> PResult<Declarator> {
         let t = self.peek();
         match t.kind {
@@ -164,22 +235,118 @@ impl Parser<'_> {
         }
         self.bump();
         let name = Ident::new(t.text(self.source()).unwrap_or_default(), t.span);
-        let next = self.peek();
-        match next.kind {
-            TokenKind::Punct(Punct::LBracket) => {
-                return Err(self.not_yet(next.span, "an array declarator", "TYPE-07", 28))
+        let mut suffixes = Vec::new();
+        let mut span = t.span;
+        loop {
+            let next = self.peek();
+            match next.kind {
+                TokenKind::Punct(Punct::LBracket) => {
+                    return Err(self.not_yet(next.span, "an array declarator", "TYPE-07", 28))
+                }
+                TokenKind::Punct(Punct::LParen) => {
+                    let params = self.param_list()?;
+                    span = span.merge(params.span);
+                    suffixes.push(DeclaratorSuffix::Function(params));
+                }
+                _ => break,
             }
-            TokenKind::Punct(Punct::LParen) => {
-                return Err(self.not_yet(next.span, "a function declarator", "DECL-03", 11))
-            }
-            _ => {}
         }
         Ok(Declarator {
             pointers: Vec::new(),
             name,
-            suffixes: Vec::new(),
-            span: t.span,
+            suffixes,
+            span,
         })
+    }
+
+    /// `'(' [ parameter_list ] ')'` with `parameter_list ::= parameter { ',' parameter } [ ',' '...' ]`.
+    /// `f()` is an empty list (prototype style, DECL-09), `f(void)` one unnamed `void` parameter.
+    fn param_list(&mut self) -> PResult<ParamList> {
+        let open = self.bump();
+        let mut params = Vec::new();
+        let mut variadic = false;
+        if !self.peek().is_punct(Punct::RParen) {
+            loop {
+                if self.peek().is_punct(Punct::Ellipsis) {
+                    let dots = self.bump();
+                    if params.is_empty() {
+                        return Err(self.ellipsis_alone(dots.span));
+                    }
+                    variadic = true;
+                    break;
+                }
+                params.push(self.parameter()?);
+                if self.eat(Punct::Comma).is_none() {
+                    break;
+                }
+            }
+        }
+        let Some(close) = self.eat(Punct::RParen) else {
+            let what = if variadic {
+                "`)` after `...`"
+            } else {
+                "`,` or `)` in the parameter list"
+            };
+            return Err(self.unexpected_unclosed(what, open.span, "unclosed `(` here"));
+        };
+        Ok(ParamList {
+            params,
+            variadic,
+            span: open.span.merge(close.span),
+        })
+    }
+
+    /// `parameter_declaration ::= declaration_specifiers [ IDENT ]`: pointer and array declarators
+    /// arrive in Sprint 28.
+    fn parameter(&mut self) -> PResult<Parameter> {
+        if !self.starts_declaration() {
+            return Err(self.unexpected("a parameter type"));
+        }
+        let specs = self.decl_specs()?;
+        let t = self.peek();
+        let (declarator, span) = match t.kind {
+            TokenKind::Ident => {
+                self.bump();
+                let name = Ident::new(t.text(self.source()).unwrap_or_default(), t.span);
+                if self.peek().is_punct(Punct::LBracket) {
+                    let b = self.peek();
+                    return Err(self.not_yet(b.span, "an array parameter", "TYPE-07", 28));
+                }
+                if self.peek().is_punct(Punct::LParen) {
+                    let p = self.peek();
+                    return Err(self.not_yet(p.span, "a function parameter", "TYPE-06", 28));
+                }
+                let d = Declarator {
+                    pointers: Vec::new(),
+                    name,
+                    suffixes: Vec::new(),
+                    span: t.span,
+                };
+                (Some(ParamDeclarator::Named(d)), specs.span.merge(t.span))
+            }
+            TokenKind::Punct(Punct::Star) => {
+                return Err(self.not_yet(t.span, "a pointer parameter", "TYPE-06", 28))
+            }
+            TokenKind::Punct(Punct::LBracket) => {
+                return Err(self.not_yet(t.span, "an array parameter", "TYPE-07", 28))
+            }
+            _ => (None, specs.span),
+        };
+        Ok(Parameter {
+            specs,
+            declarator,
+            span,
+        })
+    }
+
+    /// `E0201`: `...` must follow at least one named parameter.
+    fn ellipsis_alone(&mut self, span: Span) -> Reported {
+        self.diags.push(
+            Diagnostic::error("`...` must follow at least one parameter", span)
+                .with_code("E0201")
+                .with_label("a variadic function needs a named parameter first"),
+        );
+        Reported
     }
 
     /// `initializer ::= assignment_expr`: brace lists arrive with DECL-06.
@@ -211,6 +378,11 @@ impl Parser<'_> {
         );
         Reported
     }
+}
+
+/// True for `name(params)` and nothing else: the shape a function definition's declarator must have.
+fn is_plain_function(d: &Declarator) -> bool {
+    d.pointers.is_empty() && matches!(d.suffixes.as_slice(), [DeclaratorSuffix::Function(_)])
 }
 
 /// True for keywords that can start `declaration_specifiers` (supported or rejected by the parser).
