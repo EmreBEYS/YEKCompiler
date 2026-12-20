@@ -15,7 +15,7 @@ pub(crate) type PResult<T> = Result<T, Reported>;
 ///
 /// Within an expression there is no error recovery: the first syntax error ends the expression
 /// (`None`), because a half-parsed expression has no meaningful tree. Recovery happens one level up, per
-/// declaration or statement (Sprints 00-08 and 00-09).
+/// declaration or statement (Sprints 00-08 to 00-10).
 #[derive(Debug)]
 pub struct Parser<'a> {
     source: &'a str,
@@ -308,7 +308,37 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `postfix_expr`: only `++` and `--` are accepted in this sprint.
+    /// `'(' [ argument_list ] ')'` after a postfix expression; `argument_list ::= assignment_expr { ',' assignment_expr }`.
+    /// A comma between arguments separates them (it is not the comma operator).
+    fn call(&mut self, callee: Expr) -> PResult<Expr> {
+        let open = self.bump();
+        let mut args = Vec::new();
+        if !self.peek().is_punct(Punct::RParen) {
+            loop {
+                args.push(self.assignment()?);
+                if self.eat(Punct::Comma).is_none() {
+                    break;
+                }
+            }
+        }
+        let Some(close) = self.eat(Punct::RParen) else {
+            return Err(self.unexpected_unclosed(
+                "`,` or `)` in the argument list",
+                open.span,
+                "unclosed `(` here",
+            ));
+        };
+        let span = callee.span.merge(close.span);
+        Ok(Expr::new(
+            ExprKind::Call {
+                callee: Box::new(callee),
+                args,
+            },
+            span,
+        ))
+    }
+
+    /// `postfix_expr`: calls and postfix `++` `--`; `[]`, `.` and `->` arrive later.
     fn postfix(&mut self) -> PResult<Expr> {
         let mut e = self.primary()?;
         loop {
@@ -317,7 +347,8 @@ impl<'a> Parser<'a> {
                 TokenKind::Punct(Punct::PlusPlus) => UnaryOp::PostInc,
                 TokenKind::Punct(Punct::MinusMinus) => UnaryOp::PostDec,
                 TokenKind::Punct(Punct::LParen) => {
-                    return Err(self.not_yet(t.span, "a function call", "EXPR-09", 11))
+                    e = self.call(e)?;
+                    continue;
                 }
                 TokenKind::Punct(Punct::LBracket) => {
                     return Err(self.not_yet(t.span, "the subscript operator `[]`", "EXPR-12", 28))

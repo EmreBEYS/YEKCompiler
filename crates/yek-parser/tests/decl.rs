@@ -1,7 +1,7 @@
 //! Declaration parser tests (Sprint 00-08): DECL-01, errors, recovery and invariants.
 
 use yek_ast::dump::dump_declaration;
-use yek_ast::{Declaration, InitializerKind};
+use yek_ast::{Declaration, DeclaratorSuffix, InitializerKind};
 use yek_parser::{parse_declaration, parse_declarations};
 
 /// Parses one declaration and dumps it; panics with diagnostics on failure.
@@ -154,7 +154,6 @@ fn later_sprint_constructs_say_so() {
     for (src, id, sprint) in [
         ("int *p;", "TYPE-06", "28"),
         ("int a[3];", "TYPE-07", "28"),
-        ("int f(void);", "DECL-03", "11"),
         ("int a = {1};", "DECL-06", "29"),
         ("struct s x;", "TYPE-08", "29"),
         ("enum e x;", "TYPE-09", "29"),
@@ -169,10 +168,10 @@ fn later_sprint_constructs_say_so() {
         assert!(msg.contains(&format!("Sprint 00-{sprint}")), "{src}: {msg}");
         assert!(msg.contains("docs/c-subset.md"), "{src}: {msg}");
     }
-    let (_, msg) = err("int f(void);");
+    let (_, msg) = err("int *p;");
     assert_eq!(
         msg,
-        "a function declarator is not supported by the parser yet (see docs/c-subset.md, DECL-03; planned for Sprint 00-11)"
+        "a pointer declarator is not supported by the parser yet (see docs/c-subset.md, TYPE-06; planned for Sprint 00-28)"
     );
 }
 
@@ -379,4 +378,126 @@ fn parser_codes_are_documented() {
             "{code} missing from docs/diagnostics.md"
         );
     }
+}
+
+// ---- function declarators and prototypes (Sprint 00-11, DECL-03) -----------------------------
+
+#[test]
+fn prototypes() {
+    assert_eq!(d("int f(void);"), "(decl [int] f(void))");
+    assert_eq!(d("int f();"), "(decl [int] f())");
+    assert_eq!(d("int f(int);"), "(decl [int] f(int))");
+    assert_eq!(d("int f(int a, char b);"), "(decl [int] f(int a, char b))");
+    assert_eq!(
+        d("void f(unsigned long n);"),
+        "(decl [void] f(unsigned long n))"
+    );
+    assert_eq!(
+        d("int f(const int x, int);"),
+        "(decl [int] f(const int x, int))"
+    );
+    assert_eq!(d("int f(int a, ...);"), "(decl [int] f(int a, ...))");
+    // several declarators, and a prototype next to a variable
+    assert_eq!(
+        d("int x = 1, f(int), y;"),
+        "(decl [int] x = (int 1) f(int) y)"
+    );
+}
+
+#[test]
+fn parameter_list_shape() {
+    let decl = parse_declaration("int f(void);").value.unwrap();
+    let DeclaratorSuffix::Function(p) = &decl.declarators[0].declarator.suffixes[0] else {
+        panic!("no function suffix");
+    };
+    assert!(p.is_void());
+    assert!(!p.variadic);
+    let decl = parse_declaration("int f(int a, ...);").value.unwrap();
+    let DeclaratorSuffix::Function(p) = &decl.declarators[0].declarator.suffixes[0] else {
+        panic!("no function suffix");
+    };
+    assert!(p.variadic && !p.is_void());
+    assert_eq!(p.params.len(), 1);
+    let decl = parse_declaration("int f();").value.unwrap();
+    let DeclaratorSuffix::Function(p) = &decl.declarators[0].declarator.suffixes[0] else {
+        panic!("no function suffix");
+    };
+    assert!(p.params.is_empty() && !p.is_void());
+}
+
+#[test]
+fn prototype_spans() {
+    let src = "int f(int a, char);";
+    let decl = parse_declaration(src).value.unwrap();
+    let d0 = &decl.declarators[0].declarator;
+    assert_eq!((d0.span.start, d0.span.end), (4, 18));
+    let DeclaratorSuffix::Function(p) = &d0.suffixes[0] else {
+        panic!()
+    };
+    assert_eq!((p.span.start, p.span.end), (5, 18));
+    assert_eq!((p.params[0].span.start, p.params[0].span.end), (6, 11));
+    assert_eq!((p.params[1].span.start, p.params[1].span.end), (13, 17));
+    assert_eq!((decl.span.start, decl.span.end), (0, 19));
+}
+
+#[test]
+fn prototype_errors() {
+    assert_eq!(
+        err("int f(").1,
+        "expected a parameter type, found end of input"
+    );
+    assert_eq!(
+        err("int f(int").1,
+        "expected `,` or `)` in the parameter list, found end of input"
+    );
+    assert_eq!(
+        err("int f(int a b);").1,
+        "expected `,` or `)` in the parameter list, found `b`"
+    );
+    assert_eq!(
+        err("int f(int,);").1,
+        "expected a parameter type, found `)`"
+    );
+    assert_eq!(err("int f(,);").1, "expected a parameter type, found `,`");
+    assert_eq!(
+        err("int f(a, b);").1,
+        "expected a parameter type, found `a`"
+    );
+    assert_eq!(
+        err("int f(...);").1,
+        "`...` must follow at least one parameter"
+    );
+    assert_eq!(
+        err("int f(int, ... int);").1,
+        "expected `)` after `...`, found `int`"
+    );
+    assert_eq!(err("int f(const);").0, "E0206");
+    assert_eq!(err("int f(float x);").0, "E0205");
+    // the unclosed parenthesis is pointed at
+    let r = parse_declaration("int f(int a;");
+    assert_eq!(r.diagnostics[0].secondary[0].message, "unclosed `(` here");
+}
+
+#[test]
+fn later_sprint_parameters_say_so() {
+    for (src, id) in [
+        ("int f(int *p);", "TYPE-06"),
+        ("int f(int *);", "TYPE-06"),
+        ("int f(int a[]);", "TYPE-07"),
+        ("int f(int []);", "TYPE-07"),
+        ("int f(static int a);", "DECL-05"),
+        ("int f(struct s a);", "TYPE-08"),
+        ("int f(int g(int));", "TYPE-06"),
+    ] {
+        let (code, msg) = err(src);
+        assert_eq!(code, "E0202", "{src}");
+        assert!(msg.contains(id), "{src}: {msg}");
+    }
+}
+
+#[test]
+fn function_declarations_in_a_list_recover() {
+    let r = parse_declarations("int f(int); int g(; int h(void);");
+    assert!(r.value.is_none());
+    assert_eq!(r.diagnostics.len(), 1, "{:?}", r.diagnostics);
 }

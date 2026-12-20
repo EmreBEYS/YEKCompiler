@@ -1,7 +1,7 @@
 # Parser
 
 `yek-parser` turns tokens into the AST of [ast.md](ast.md). Sprint 00-07 delivered the **expression parser**, Sprint 00-08 the **declaration parser**,
-Sprint 00-09 the **statement parser**; loops and functions follow in Sprints 10-11.
+Sprint 00-09 the **statement parser**, Sprint 00-10 the **loops**, Sprint 00-11 the **functions** and the file-level parser.
 
 ## API
 | Item | Purpose |
@@ -14,7 +14,9 @@ Sprint 00-09 the **statement parser**; loops and functions follow in Sprints 10-
 | `Parser::parse_declaration`, `starts_declaration`, `recover_to_semicolon` | for the statement parser (block items, `for` initialisers) |
 | `parse_statement(src) -> Parsed<Stmt>` | one `statement` followed by end of input; errors inside a block are recovered from |
 | `parse_block_items(src) -> Parsed<Vec<BlockItem>>` | the items between the braces of a block; skips to the next `;` after an error |
-| `Parser::parse_statement`, `parse_compound_statement`, `parse_block_item`, `recover_in_block` | for the function parser (Sprint 11) and the loop parser (Sprint 10) |
+| `Parser::parse_statement`, `parse_compound_statement`, `parse_block_item`, `recover_in_block` | incremental use by the function parser; loops and `return` are reached through `parse_statement` |
+| `parse_translation_unit(src) -> Parsed<TranslationUnit>` | a whole file: function definitions, prototypes and declarations; recovers after each bad item |
+| `Parser::parse_external_declaration`, `recover_top_level` | one top-level item, and the file-level recovery step |
 | `Parsed { value, diagnostics }` | `value` is `None` on any error; lexical errors come first, then syntax errors |
 
 ## Method
@@ -48,7 +50,6 @@ not produce a second diagnostic.
 ## Not supported yet (E0202)
 | Construct | Row | Sprint |
 |---|---|---|
-| function call `f(x)` | EXPR-09 | 11 |
 | casts `(T)x`, `sizeof` | EXPR-10 | 15 |
 | `&x`, `*p`, `a[i]` | EXPR-12 | 28 |
 | `.` and `->` | EXPR-13 | 29 |
@@ -70,7 +71,6 @@ recognised yet (grammar ambiguity 1), so `T x;` is not seen as a declaration.
 |---|---|---|
 | pointer declarator `*p` | TYPE-06 | 28 |
 | array declarator `a[3]` | TYPE-07 | 28 |
-| function declarator `f(void)` | DECL-03 | 11 |
 | brace initializer `{1, 2}` | DECL-06 | 29 |
 | `struct`, `enum`, `typedef` | TYPE-08/09/10 | 29 |
 | `static`, `extern` | DECL-05 | 29 |
@@ -92,12 +92,55 @@ as a stray token. Every recovery step consumes at least one token, so the loops 
 
 | Construct | Row | Sprint | Code |
 |---|---|---|---|
-| `while`, `do` | STMT-04 | 10 | E0202 |
-| `for` | STMT-05 | 10 | E0202 |
-| `break`, `continue` | STMT-06 | 10 | E0202 |
-| `return` | STMT-07 | 11 | E0202 |
 | `switch`, `case`, `default` | STMT-08 | - | E0207 |
 | `goto`, labels `name:` | STMT-09 | - | E0207 |
+
+## Loops (Sprint 00-10, STMT-04 .. STMT-06)
+```
+while (expression) statement
+do statement while (expression);
+for ( declaration | [expression] ; [expression] ; [expression] ) statement
+break ;   continue ;
+```
+- The body of a loop is a `statement`, so `while (x) int y;` is an error (a declaration is not a statement); a block body
+  may of course contain declarations.
+- The first clause of `for` is a declaration (`for (int i = 0, j = 1; ...)`, which consumes its own `;`), an expression
+  or empty. The other two clauses may be empty; an empty condition is stored as `None` ("always true"). A comma is
+  allowed inside every clause because each is a full `expression`.
+- Spans: `while`/`for` run from the keyword to the end of the body, `do` from the keyword to the final `;`, `break` and
+  `continue` include the `;`.
+- `break` and `continue` are accepted anywhere. Whether they are inside a loop is a semantic check (Sprint 16).
+- Recovery works as for `if`: when the body is a block that failed, the block has already resynchronised at its own
+  `}`, so the loop is still completed (`do { x +; } while (a);` reports one error, not two).
+- A `for` declaration that uses a later-sprint feature (`static`, a pointer declarator, ...) gives E0202 from the
+  declaration parser.
+
+## Functions (Sprint 00-11, DECL-02, DECL-03, STMT-07, EXPR-09)
+```
+call        ::= postfix_expr '(' [ assignment_expr { ',' assignment_expr } ] ')'
+return      ::= 'return' [ expression ] ';'
+declarator  ::= IDENT { '(' [ parameter { ',' parameter } [ ',' '...' ] ] ')' }
+parameter   ::= declaration_specifiers [ IDENT ]
+function    ::= declaration_specifiers declarator compound_statement
+```
+- A call is a postfix operator: `f(1)(2)`, `f(1)++` and `-f(x)` parse as expected. The comma between arguments separates
+  them; `f((a, b))` passes the comma operator as one argument. Whether the callee is a function is a semantic check.
+- A function declarator is a `(...)` suffix on the name. `f()` is an empty list, `f(void)` one unnamed `void` parameter
+  (`ParamList::is_void`). Parameters may be unnamed in prototypes; a definition without names is left to sema.
+  `...` needs at least one parameter before it.
+- `external_declaration` reads specifiers and the first declarator, then looks at the next token: `{` after exactly
+  `name(params)` makes a **function definition**, anything else is the usual declaration (`int f(int), x;` is fine).
+  `int x { }` gives `expected `,` or `;``. K&R definitions (`int f(a) int a; {}`) and implicit `int` (`main() {}`) are
+  rejected (DECL-09).
+- `return` takes an optional full `expression` and is accepted anywhere a statement is; whether its type matches the
+  function is checked in Sprints 15-16.
+- **File-level recovery** (`recover_top_level`): after an error outside a body the parser skips to just after the next
+  `;` at brace depth 0, or just after the `}` that closes the skipped braces (and a `;` right after it, as in
+  `struct s {...};`). Errors inside a body are recovered per block item (see Statements), after which the body has
+  already resynchronised at its own `}`. Every step consumes at least one token.
+- `yekc <file.c>` runs `parse_translation_unit` and renders its diagnostics (lexical first, then syntax).
+- Still E0202: pointer/array declarators and parameters (TYPE-06/07), `static`/`extern`/`struct`/`enum`/`typedef`
+  (Sprint 29). File-scope variables (DECL-04) parse like any declaration but stay PLANNED until Sprint 29.
 
 Typedef names are identifiers, so `T x;` inside a block is read as an expression statement and fails with `expected `;``
 until the symbol table exists (grammar ambiguity 1).
@@ -108,4 +151,6 @@ a seeded sweep of 20,000 random token sequences (never panics, a failure always 
 `crates/yek-parser/tests/decl.rs`: specifier combinations, initializers, spans, every error path and E0202/E0205/E0206,
 recovery (`parse_declarations` terminates and reports each bad declaration once), 500 declarators, and a seeded sweep.
 `crates/yek-parser/tests/stmt.rs`: every statement form, dangling else, spans, every error path, E0202/E0207, recovery
-(no cascades, block boundary kept, termination), 200-deep nesting, a 2,000-item block, and a seeded sweep of 20,000 inputs.
+(no cascades, block boundary kept, termination), 200-deep nesting, a 2,000-item block, and a seeded sweep of 20,000 inputs. Sprint 00-11 adds `return` and `crates/yek-parser/tests/unit.rs` (whole files, definitions,
+recovery, 1,000 functions, a seeded sweep). Sprint 00-10 adds every loop form, the spans of all `for` clauses, loop
+error messages, recovery inside and after loops, and 200-deep nesting of each loop kind.

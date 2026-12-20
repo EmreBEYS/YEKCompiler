@@ -14,9 +14,9 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 06 | AST | DONE locally (GitHub CI run not yet verified) |
 | 07 | Expression parser | DONE locally (GitHub CI run not yet verified) |
 | 08 | Declaration parser | DONE locally (GitHub CI run not yet verified) |
-| 09 | Statement parser | ACTIVE (awaiting approval) |
-| 10 | Loop parser | PLANNED |
-| 11 | Function parser | PLANNED |
+| 09 | Statement parser | DONE locally (GitHub CI run not yet verified) |
+| 10 | Loop parser | ACTIVE (awaiting approval) |
+| 11 | Function parser | ACTIVE (awaiting approval) |
 | 12 | Symbol table | PLANNED |
 | 13 | Scope management | PLANNED |
 | 14 | Type system | PLANNED |
@@ -167,3 +167,34 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [ ] CI verified on GitHub
 - [ ] Maintainer approval
 - Not in this sprint: `while`/`do`/`for`/`break`/`continue` (Sprint 10), `return`, function definitions and prototypes (Sprint 11), typedef-name declarations inside blocks (needs the symbol table), a file-level parser and wiring into `yekc`.
+
+## Sprint 00-10 acceptance criteria
+- [x] `yek-parser`: `while`, `do ... while` and `for` (expression, declaration or empty first clause; every clause optional) added to the statement parser; no new public entry points, `parse_statement` and `parse_block_items` accept them
+- [x] STMT-04 (`while`, `do ... while`), STMT-05 (`for`, including a declaration in the first clause), STMT-06 (`break`, `continue`) marked DONE in [docs/c-subset.md](docs/c-subset.md)
+- [x] A loop body is a statement: a declaration as the body (`while (x) int y;`) is an error, a dangling `else` still binds to the nearest `if`
+- [x] `break`/`continue` are accepted anywhere by the parser; checking that they sit inside a loop is left to semantic analysis (Sprint 16)
+- [x] `return` still gives E0202 (Sprint 11), also inside loop bodies; constructs of later sprints inside `for` clauses (`static`, pointers, ...) give E0202
+- [x] Recovery: a loop whose block body failed has already resynchronised, so the rest of the loop is not reported again; always terminates
+- [x] No new diagnostic codes (E0201/E0202 only); messages name the missing piece (`expected `;` after `break``, `expected `while` after the body of `do``)
+- [x] Tests: every loop form, nesting, spans of all clauses, every error path, recovery, 200-deep nesting of each loop kind, the 20,000-input seeded sweep extended with loop tokens
+- [x] Documented: [docs/parser.md](docs/parser.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- Not in this sprint: `return`, function definitions and prototypes (Sprint 11), checking `break`/`continue` placement (Sprint 16), typedef-name declarations in `for` initialisers (needs the symbol table), a file-level parser and wiring into `yekc`.
+
+## Sprint 00-11 acceptance criteria
+- [x] `yek-parser`: function calls (`f(a, b)`, chained, any callee expression), `return [expression];`, function declarators with parameter lists (`(void)`, `()`, named and unnamed parameters, `, ...`), function definitions
+- [x] New entry points: `parse_translation_unit` (whole file, with recovery), `Parser::parse_external_declaration`, `recover_top_level`
+- [x] DECL-02 (function definitions, recursion), DECL-03 (prototypes, `(void)`), STMT-07 (`return`), EXPR-09 (function call) marked DONE in [docs/c-subset.md](docs/c-subset.md)
+- [x] A body after `name(params)` makes a definition; a body after anything else is a syntax error; K&R definitions and implicit `int` are rejected (DECL-09)
+- [x] Pointer, array, `static`/`extern`, `struct` parameters and declarators still give E0202 naming the feature row and sprint
+- [x] Recovery at file level: after an error the parser skips to the next `;` outside braces or past the closing `}` of a body; errors inside a body are reported once each and the next function is still parsed; always terminates
+- [x] `yekc <file.c>` now parses the file and prints syntax errors with line/column and excerpt (exit code 1); a valid file reaches the "not implemented" stage (exit code 3)
+- [x] No new diagnostic codes (E0201/E0202 only)
+- [x] Tests: calls (nesting, spans, errors), prototypes (shape, spans, errors), `return`, whole files, recovery, 1,000 functions, a seeded sweep of 20,000 inputs, CLI tests
+- [x] Documented: [docs/parser.md](docs/parser.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- Not in this sprint: pointer/array declarators and parameters (Sprint 28), `static`/`extern`/`struct`/`enum`/`typedef` (Sprint 29), file-scope variable semantics (DECL-04, Sprint 29), checking calls, `return` types and `break` placement (Sprints 15-16), typedef-name recognition (needs the symbol table).

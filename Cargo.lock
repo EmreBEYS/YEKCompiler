@@ -23,6 +23,7 @@ version = "0.0.1"
 dependencies = [
  "yek-diagnostics",
  "yek-lexer",
+ "yek-parser",
 ]
 
 [[package]]
