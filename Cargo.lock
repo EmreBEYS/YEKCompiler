@@ -24,6 +24,7 @@ dependencies = [
  "yek-diagnostics",
  "yek-lexer",
  "yek-parser",
+ "yek-sema",
 ]
 
 [[package]]
@@ -57,6 +58,11 @@ version = "0.0.1"
 [[package]]
 name = "yek-sema"
 version = "0.0.1"
+dependencies = [
+ "yek-ast",
+ "yek-diagnostics",
+ "yek-parser",
+]
 
 [[package]]
 name = "yekc"

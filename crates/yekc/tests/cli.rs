@@ -119,3 +119,83 @@ int main(void) { return add(fact(3), 1); }
         String::from_utf8_lossy(&o.stderr)
     );
 }
+
+#[test]
+fn redefinition_is_rendered_and_exits_one() {
+    let f = temp_c(
+        "redef.c",
+        "int f(void) { return 0; }
+int f(void) { return 1; }
+int main(void) { return f(); }
+",
+    );
+    let path = f.to_str().unwrap();
+    let o = yekc(&[path]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("error[E0301]: redefinition of function `f`"),
+        "{err}"
+    );
+    assert!(err.contains(&format!("{path}:2:5")), "{err}");
+    assert!(err.contains("previous definition here"), "{err}");
+    assert!(err.contains("aborting due to 1 error"), "{err}");
+    assert!(!err.contains("not implemented"), "{err}");
+}
+
+#[test]
+fn kind_conflict_is_rendered_and_exits_one() {
+    let f = temp_c(
+        "kind.c",
+        "int x = 1;
+int x(void);
+int main(void) { return 0; }
+",
+    );
+    let path = f.to_str().unwrap();
+    let o = yekc(&[path]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("error[E0302]: `x` redeclared as a different kind of symbol"),
+        "{err}"
+    );
+    assert!(err.contains(&format!("{path}:2:5")), "{err}");
+}
+
+#[test]
+fn syntax_errors_suppress_semantic_analysis() {
+    // the redefinition is not reported: sema runs only on a file that parsed cleanly
+    let f = temp_c(
+        "both.c",
+        "int f(void) { return 0; }
+int f(void) { return 1 }
+",
+    );
+    let o = yekc(&[f.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("E0201"), "{err}");
+    assert!(!err.contains("E0301"), "{err}");
+}
+
+#[test]
+fn prototypes_and_tentative_definitions_are_accepted() {
+    let f = temp_c(
+        "tentative.c",
+        "int g;
+int g = 2;
+int g;
+int sq(int);
+int sq(int n) { return n * n; }
+int main(void) { return sq(g); }
+",
+    );
+    let o = yekc(&[f.to_str().unwrap()]);
+    assert_eq!(
+        o.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}

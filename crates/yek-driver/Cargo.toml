@@ -14,3 +14,4 @@ workspace = true
 yek-diagnostics = { path = "../yek-diagnostics" }
 yek-lexer = { path = "../yek-lexer" }
 yek-parser = { path = "../yek-parser" }
+yek-sema = { path = "../yek-sema" }
