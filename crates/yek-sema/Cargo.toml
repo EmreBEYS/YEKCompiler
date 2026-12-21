@@ -9,3 +9,11 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+yek-diagnostics = { path = "../yek-diagnostics" }
+yek-ast = { path = "../yek-ast" }
+
+[dev-dependencies]
+# tests build their input trees with the real parser; the library itself does not depend on it
+yek-parser = { path = "../yek-parser" }

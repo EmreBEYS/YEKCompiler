@@ -17,7 +17,7 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 09 | Statement parser | DONE locally (GitHub CI run not yet verified) |
 | 10 | Loop parser | ACTIVE (awaiting approval) |
 | 11 | Function parser | ACTIVE (awaiting approval) |
-| 12 | Symbol table | PLANNED |
+| 12 | Symbol table | ACTIVE (awaiting approval) |
 | 13 | Scope management | PLANNED |
 | 14 | Type system | PLANNED |
 | 15 | Type checking | PLANNED |
@@ -198,3 +198,18 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [ ] CI verified on GitHub
 - [ ] Maintainer approval
 - Not in this sprint: pointer/array declarators and parameters (Sprint 28), `static`/`extern`/`struct`/`enum`/`typedef` (Sprint 29), file-scope variable semantics (DECL-04, Sprint 29), checking calls, `return` types and `break` placement (Sprints 15-16), typedef-name recognition (needs the symbol table).
+
+## Sprint 00-12 acceptance criteria
+- [x] `yek-sema::symbol`: `SymbolTable` with `SymbolId`/`ScopeId` arenas, a scope tree (`File`, `Function`, `Prototype`, `Block`, `For`), `push_scope`/`pop_scope` (popped scopes are kept), `insert` (reports a name already declared in the current scope), `add_declaration`, `define`, `lookup` (innermost wins), `lookup_from`, `lookup_in`, `lookup_current`, `ancestors`, `dump`
+- [x] C name spaces (ISO C17 6.2.3): ordinary identifiers and `struct`/`enum` tags never collide; symbol kinds `Function`, `Variable`, `Parameter`, `Typedef`, `EnumConstant`, `StructTag`, `EnumTag`
+- [x] The table is policy-free: it records declarations and definitions, the passes decide what is legal
+- [x] `yek-sema::collect` (`collect_file_scope`, `analyze`): enters every function, prototype and file-scope variable; prototypes may repeat, tentative definitions are allowed, a second body or initializer is E0301, a name used as two kinds of symbol is E0302; the table is filled even when there are errors
+- [x] `yekc <file.c>` runs the pass after a successful parse and prints its errors (exit code 1); a valid file still reaches the "not implemented" stage (exit code 3)
+- [x] Codes E0301, E0302 registered in [docs/diagnostics.md](docs/diagnostics.md) (a test keeps them in sync)
+- [x] Tests: table API, name spaces, shadowing, sibling scopes, 2,000-deep nesting, 10,000 names, a seeded model check of 200x200 random operations; the pass on parsed files (spans, messages, pinned rendering, 1,000 functions, a seeded model check of 500 random files); CLI tests
+- [x] Documented: [docs/sema.md](docs/sema.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- No `docs/c-subset.md` row changes status: the symbol table is infrastructure; feature rows become DONE when they work end to end.
+- Not in this sprint: block, parameter and `for` scopes and resolving identifiers in expressions (undeclared names, duplicate parameters and locals: Sprint 13), types and checking that declarations agree on them (Sprints 14-16), tags and enumeration constants (Sprint 29), typedef-name feedback into the parser (grammar ambiguity 1; needs block scopes, Sprint 13 at the earliest), linkage (`static`/`extern`, Sprint 29).

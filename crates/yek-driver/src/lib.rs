@@ -1,7 +1,8 @@
 //! Command-line handling and pipeline orchestration for `yekc`.
 //!
 //! Sprint 00-01 implements `--help` and `--version`; Sprint 00-05 reads each input, lexes it and
-//! prints lexical errors as rendered diagnostics; Sprint 00-11 parses it too and prints syntax errors. Argument parsing is
+//! prints lexical errors as rendered diagnostics; Sprint 00-11 parses it too and prints syntax errors; Sprint 00-12 runs the
+//! file-scope symbol pass and prints its errors. Argument parsing is
 //! hand-written on `std` to keep the dependency set empty (see ADR-0004).
 //! The parser is a pure function over a string slice so it is unit-testable
 //! without spawning processes.
@@ -69,7 +70,7 @@ pub fn help_text() -> String {
     )
 }
 
-/// Reads and parses every input, printing diagnostics to `err`. Returns true if any input failed.
+/// Reads, parses and analyzes every input, printing diagnostics to `err`. Returns true if any input failed.
 fn check_inputs(inputs: &[String], err: &mut dyn std::io::Write) -> bool {
     use yek_diagnostics::{DiagnosticSink, RenderOptions, SourceFile};
     let mut failed = false;
@@ -86,6 +87,10 @@ fn check_inputs(inputs: &[String], err: &mut dyn std::io::Write) -> bool {
         let parsed = yek_parser::parse_translation_unit(&text);
         let mut sink = DiagnosticSink::new();
         sink.extend(parsed.diagnostics);
+        // semantic analysis runs only on a tree without syntax errors (the parser returns no partial tree)
+        if let Some(unit) = &parsed.value {
+            sink.extend(yek_sema::analyze(unit).diagnostics);
+        }
         if sink.has_errors() {
             failed = true;
             let file = SourceFile::new(path.as_str(), text);
