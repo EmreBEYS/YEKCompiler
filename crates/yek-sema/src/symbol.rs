@@ -10,7 +10,7 @@
 //! - C has several name spaces (ISO C17 6.2.3). [`Namespace::Ordinary`] holds variables, functions,
 //!   parameters, typedef names and enumeration constants; [`Namespace::Tag`] holds `struct`/`enum` tags.
 //!   Struct members belong to their struct (Sprint 00-29) and labels are outside the subset (STMT-09).
-//! - Symbols carry no type yet: the type system (Sprint 00-14) keys its own side table by [`SymbolId`].
+//! - Symbols carry no type: [`crate::Analysis::symbol_types`] is a side table keyed by [`SymbolId`].
 
 use std::collections::HashMap;
 use std::fmt::Write as _;

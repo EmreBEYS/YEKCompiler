@@ -422,7 +422,9 @@ fn sema_codes_are_documented() {
         "/../../docs/diagnostics.md"
     ))
     .unwrap();
-    for code in ["E0301", "E0302", "E0303", "E0304"] {
+    for code in [
+        "E0301", "E0302", "E0303", "E0304", "E0305", "E0306", "E0307", "E0308", "E0309", "E0310",
+    ] {
         assert!(
             doc.contains(&format!("| {code} | sema |")),
             "{code} missing from docs/diagnostics.md"

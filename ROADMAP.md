@@ -19,7 +19,7 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 11 | Function parser | ACTIVE (awaiting approval) |
 | 12 | Symbol table | ACTIVE (awaiting approval) |
 | 13 | Scope management | ACTIVE (awaiting approval) |
-| 14 | Type system | PLANNED |
+| 14 | Type system | ACTIVE (awaiting approval) |
 | 15 | Type checking | PLANNED |
 | 16 | Function semantics | PLANNED |
 | 17 | Semantic diagnostics | PLANNED |
@@ -228,3 +228,20 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [ ] Maintainer approval
 - No `docs/c-subset.md` row changes status: scope management is infrastructure.
 - Not in this sprint: types (Sprint 14), unnamed parameters in a definition and `break`/`return` placement (Sprint 16), tags and enumeration constants (Sprint 29), typedef-name feedback into the parser (moved to Sprint 29: `typedef` does not parse before then), linkage (Sprint 29).
+
+## Sprint 00-14 acceptance criteria
+- [x] `yek-sema::types`: `TypeTable` with interned types (`void`, the 12 integer types, function types), `QualType` (`const`), C spelling of every type
+- [x] `DataModel` (`Lp64`, `Llp64`): size and value range of every integer type as fixed in [docs/c-subset.md](docs/c-subset.md) section 3; `int_literal_type` chooses the type of an integer constant (ISO C17 6.4.4.1p5)
+- [x] Type specifiers are validated in any order (6.7.2p2); an invalid combination is E0305, reported once per declaration
+- [x] Every function, variable and parameter gets its type: `Analysis::types`, `symbol_types`, `type_of`
+- [x] `void` objects (E0306), initialized functions (E0307) and functions returning functions (E0308) are rejected
+- [x] All declarations of a function or file-scope variable must agree on the type, block-scope prototypes included (E0309)
+- [x] `const` is enforced on assignment, compound assignment, `++` and `--` (E0310)
+- [x] TYPE-01 .. TYPE-05 marked DONE in [docs/c-subset.md](docs/c-subset.md) in the sense of the earlier sprints: the front end implements them; no code is generated yet
+- [x] Codes E0305..E0310 registered in [docs/diagnostics.md](docs/diagnostics.md) (a test keeps them in sync)
+- [x] Tests: all 37,448 specifier sequences of length 1-5, layout and constant tables for both data models, types of every kind of symbol, each error path, no double reports, pinned rendering; CLI test
+- [x] Documented: [docs/sema.md](docs/sema.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- Not in this sprint: types of expressions, conversions, lvalues, calls, choosing the data model from the target (Sprint 15); `return` types, `main`'s signature, unnamed parameters in a definition (Sprint 16); pointers and arrays (Sprint 28); `struct`, `enum`, `typedef`, storage classes (Sprint 29).

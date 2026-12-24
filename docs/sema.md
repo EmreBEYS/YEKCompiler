@@ -1,15 +1,19 @@
 # Semantic analysis
 
 `yek-sema` turns the AST of [ast.md](ast.md) into symbol and type information (Sprints 00-12 .. 00-17).
-Done so far: the **symbol table** (00-12) and **scope management** (00-13). The crate depends on `yek-ast` and
+Done so far: the **symbol table** (00-12), **scope management** (00-13)
+and the **type system** (00-14). The crate depends on `yek-ast` and
 `yek-diagnostics` only; its tests also use `yek-parser` (a dev-dependency) to build input trees from real source.
 
 ## API
 | Item | Purpose |
 |---|---|
 | `analyze(&TranslationUnit) -> Analysis` | entry point called by the driver |
-| `Analysis { symbols, names, diagnostics }` | the table (filled as far as possible even with errors), the symbol of each identifier occurrence, and the errors in source order |
+| `Analysis { symbols, names, types, symbol_types, diagnostics }` | the table (filled as far as possible even with errors), the symbol of each identifier occurrence, the types, the type of each symbol, and the errors in source order |
 | `Analysis::symbol_at(span)` | the symbol named by the identifier written at `span` |
+| `Analysis::type_of(symbol)` | its `QualType`; `None` if its declaration has no valid type |
+| `TypeTable`, `TypeId`, `QualType`, `Type`, `FunctionType`, `IntType` | the types; see below |
+| `DataModel`, `int_literal_type(&IntLit, DataModel)` | integer sizes of a target; the type of an integer constant |
 | `SymbolTable` | symbols and the scope tree; see below |
 | `Symbol { name, kind, scope, declarations, definition }` | one entity; `declarations` are the name spans of every declaration, `definition` the name span of the body or initialized declaration |
 | `SymbolKind` | `Function`, `Variable`, `Parameter`, `Typedef`, `EnumConstant`, `StructTag`, `EnumTag` |
@@ -18,7 +22,7 @@ Done so far: the **symbol table** (00-12) and **scope management** (00-13). The 
 
 ## Symbol table
 - **Arenas.** Symbols and scopes are stored in vectors and named by `SymbolId` / `ScopeId`; `ScopeId::FILE` is the root.
-  Later stages (types, Sprint 00-14) keep side tables keyed by these ids; the AST is not modified.
+  Later stages (types) keep side tables keyed by these ids; the AST is not modified.
 - **Scope tree.** `push_scope(kind, span)` opens a child of the current scope and makes it current; `pop_scope()`
   returns to the parent. Popped scopes are kept with their symbols, so `lookup_from(scope, ..)` still answers
   "what did this name mean there" after the walk. There is exactly one file scope and it cannot be popped.
@@ -77,6 +81,31 @@ parsed without errors, because the parser returns no partial tree.
 name or use) to its symbol. Every identifier of a file has its own source text, so spans are unique; the preprocessor
 (Sprint 00-30) must preserve that or replace the key.
 
+## Types (Sprint 00-14)
+- **Interned.** `TypeTable` stores each distinct type once, so two types are the same exactly when their `TypeId`s are
+  equal. `QualType` is a `TypeId` plus `const`.
+- **Kinds.** `void`, the 12 integer types and function types. `char`, `signed char` and `unsigned char` are three
+  types; `int` and `long` differ even where both have 32 bits. Pointers and arrays arrive in Sprint 00-28, structs and
+  enums in 00-29; until then the parser rejects them.
+- **Layout.** Sizes and value ranges take a `DataModel` argument (`Lp64`: Linux and macOS, `Llp64`: Windows; see
+  [c-subset.md](c-subset.md), section 3). Everything `analyze` checks today is the same in both models.
+- **Function types.** Top-level qualifiers of parameters and of the return type are not part of the type
+  (ISO C17 6.7.6.3p5, p15); the parameter's own symbol keeps its `const`. `()` means `(void)` (DECL-09), so
+  `int f(); int f(int a) {...}` is E0309 with a note, although C17 accepts it.
+
+| Situation | Result |
+|---|---|
+| `long unsigned int`, `int const long` | valid: the order of specifiers does not matter |
+| `short char`, `long long long`, `signed unsigned`, `int int` | **E0305** |
+| `void x;`, `int f(void a)`, `int f(int, void)`, `int f(const void)` | **E0306** |
+| `int f(void) = 1;` | **E0307** |
+| `int f(void)(int);` | **E0308** |
+| `int f(int); long f(int);`, `int x; const int x;` | **E0309**, also when one of them is a block-scope prototype |
+| `const int x = 1; x = 2;`, `(x) += 1`, `x++` | **E0310** |
+
+After E0305, E0306 or E0308 the symbol has no type, and nothing that depends on it is reported. After E0309 it keeps
+its first type.
+
 ## Errors
 | Code | When |
 |---|---|
@@ -84,10 +113,17 @@ name or use) to its symbol. Every identifier of a file has its own source text, 
 | E0302 | a name redeclared as a different kind of symbol |
 | E0303 | a local variable or parameter declared twice in one scope |
 | E0304 | an identifier with no visible declaration |
+| E0305 | type specifiers that do not name a type |
+| E0306 | a variable or parameter of type `void` |
+| E0307 | an initialized function declarator |
+| E0308 | a function returning a function |
+| E0309 | declarations that disagree on the type |
+| E0310 | modification of a `const` object |
 
 ## Not here (next sprints)
-- Types (00-14): whether declarations agree on their types (`int f(void);` then `long f(void) {...}`).
-- Type checking (00-15); function semantics (00-16): `return` types, `break` placement, unnamed parameters in a
+- Type checking (00-15): types of expressions, conversions, lvalues (`1 = 2`), calls, integer constants that fit no
+  type, and choosing the `DataModel` from the target.
+- Function semantics (00-16): `return` types, `break` placement, unnamed parameters in a
   definition, `main`'s signature.
 - Tags, enumeration constants, `typedef`, linkage (`static`/`extern`) and typedef-name feedback to the parser (grammar
   ambiguity 1): Sprint 00-29, when those declarations parse.
