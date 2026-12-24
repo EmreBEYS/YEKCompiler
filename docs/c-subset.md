@@ -39,11 +39,11 @@ Scope: `IN` = in V1 (1.0.0), status `PLANNED` until implemented. `OUT` = not in 
 ### 2.2 Types
 | ID | Feature | Scope | Sprint | Status / reason |
 |---|---|---|---|---|
-| TYPE-01 | `void` | IN | 14 | PLANNED |
-| TYPE-02 | `char`, `signed char`, `unsigned char` | IN | 14 | PLANNED |
-| TYPE-03 | `short`, `int`, `long`, `long long` and their `unsigned` forms | IN | 14 | PLANNED |
-| TYPE-04 | `_Bool` | IN | 14 | PLANNED |
-| TYPE-05 | `const` qualifier (tracked and enforced on assignment) | IN | 14 | PLANNED |
+| TYPE-01 | `void` | IN | 14 | DONE |
+| TYPE-02 | `char`, `signed char`, `unsigned char` | IN | 14 | DONE |
+| TYPE-03 | `short`, `int`, `long`, `long long` and their `unsigned` forms | IN | 14 | DONE |
+| TYPE-04 | `_Bool` | IN | 14 | DONE |
+| TYPE-05 | `const` qualifier (tracked and enforced on assignment) | IN | 14 | DONE |
 | TYPE-06 | Object pointers, any depth | IN | 28 | PLANNED |
 | TYPE-07 | Fixed-size arrays (constant length), multi-dimensional, array-to-pointer decay | IN | 28 | PLANNED |
 | TYPE-08 | `struct` (definition, tag, member access, pass/return by value) | IN | 29 | PLANNED |

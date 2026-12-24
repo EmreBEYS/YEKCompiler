@@ -37,7 +37,7 @@ error: aborting due to 1 error (main.c)
 
 ## Driver behaviour (`yekc`)
 For each input file `yekc` reads the text, lexes and parses it, runs semantic analysis on a file without syntax
-errors (names and scopes so far, Sprint 00-13), and prints every diagnostic to **stderr**; then a summary line.
+errors (names, scopes and declared types so far, Sprint 00-14), and prints every diagnostic to **stderr**; then a summary line.
 Exit codes: `0` success, `1` input had errors or could not be read, `2` usage error, `3` valid input but
 compilation is not implemented yet (this changes as the pipeline grows). Unreadable or non-UTF-8 files report
 `yekc: error: cannot read '<path>': <reason>` and exit `1`.
@@ -75,6 +75,12 @@ Warnings will use `W` with the same ranges.
 | E0302 | sema | a name redeclared as a different kind of symbol (function vs variable vs typedef name; secondary label on the first declaration) |
 | E0303 | sema | a local variable or parameter declared twice in one scope (secondary label on the first declaration) |
 | E0304 | sema | use of an identifier, or call to a function, with no visible declaration |
+| E0305 | sema | type specifiers that do not name a type (`short char`, `long long long`) |
+| E0306 | sema | a variable or parameter of type `void` |
+| E0307 | sema | a function declarator with an initializer |
+| E0308 | sema | a function that returns a function |
+| E0309 | sema | declarations of one function or file-scope variable disagree on its type (secondary label on the first declaration) |
+| E0310 | sema | assignment, `++` or `--` on a `const` variable or parameter (secondary label on its declaration) |
 
 The test `lexer_codes_are_documented` in `crates/yek-lexer/tests/lexer.rs` fails if a lexer code is missing here.
 

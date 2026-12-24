@@ -1,4 +1,5 @@
-//! Scope management and name resolution. (File scope: Sprint 00-12; everything else: Sprint 00-13)
+//! Scope management, name resolution and the types of declarations. (File scope: Sprint 00-12; other
+//! scopes: Sprint 00-13; types: Sprint 00-14)
 //!
 //! One walk over the tree in source order declares every name in its scope and binds every identifier
 //! in an expression to the innermost declaration visible at that point (ISO C17 6.2.1).
@@ -21,21 +22,28 @@
 //! - One name cannot be two kinds of thing in one scope. A block-scope prototype names the same
 //!   function as a file-scope one, so it must not clash with a file-scope variable either.
 //!
+//! Types: every declared symbol gets the type its declaration spells. All declarations of one function or
+//! file-scope variable must agree on it (ISO C17 6.2.7p2, 6.7p4), and a `const` object is not modified.
+//!
 //! Errors: `E0301` redefinition, `E0302` different kind of symbol, `E0303` local declared twice in one
-//! scope, `E0304` undeclared identifier.
+//! scope, `E0304` undeclared identifier, `E0305` invalid type specifiers, `E0306` object of type `void`,
+//! `E0307` initialized function, `E0308` function returning a function, `E0309` conflicting types,
+//! `E0310` modification of a `const` object.
 
 use std::collections::{HashMap, HashSet};
 
 use yek_ast::visit::{walk_block, walk_expr, walk_initializer, walk_specs, walk_stmt};
 use yek_ast::{
-    Declaration, DeclaratorSuffix, Expr, ExprKind, ExternalDecl, ForInit, FunctionDef, Ident,
-    ParamDeclarator, ParamList, Stmt, StmtKind, TranslationUnit, Visitor,
+    DeclSpecs, Declaration, DeclaratorSuffix, Expr, ExprKind, ExternalDecl, ForInit, FunctionDef,
+    Ident, ParamDeclarator, ParamList, PointerLevel, Stmt, StmtKind, TranslationUnit, UnaryOp,
+    Visitor,
 };
 use yek_diagnostics::{Diagnostic, Span};
 
 use crate::symbol::{
     AlreadyDeclared, Namespace, ScopeId, ScopeKind, SymbolId, SymbolKind, SymbolTable,
 };
+use crate::types::{specs_type, FunctionType, QualType, Type, TypeTable};
 
 /// Result of semantic analysis of one translation unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +55,10 @@ pub struct Analysis {
     ///
     /// Spans identify occurrences because every identifier of a parsed file has its own source text.
     pub names: HashMap<Span, SymbolId>,
+    /// The types used by the file.
+    pub types: TypeTable,
+    /// The type of each symbol, as first declared. A symbol whose declaration has no valid type is absent.
+    pub symbol_types: HashMap<SymbolId, QualType>,
     /// Semantic errors in source order.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -61,21 +73,33 @@ impl Analysis {
     pub fn symbol_at(&self, span: Span) -> Option<SymbolId> {
         self.names.get(&span).copied()
     }
+
+    /// The type of a symbol, unless its declaration was invalid.
+    pub fn type_of(&self, id: SymbolId) -> Option<QualType> {
+        self.symbol_types.get(&id).copied()
+    }
 }
 
-/// Declares and resolves every name of `unit`.
+/// Declares, types and resolves every name of `unit`.
 pub(crate) fn resolve(unit: &TranslationUnit) -> Analysis {
     let mut r = Resolver {
         table: SymbolTable::with_file_span(unit.span),
         names: HashMap::new(),
+        types: TypeTable::new(),
+        symbol_types: HashMap::new(),
+        linked: HashMap::new(),
         diagnostics: Vec::new(),
         block_functions: HashMap::new(),
         undeclared: HashSet::new(),
     };
     r.visit_unit(unit);
+    // a definition's name is checked after its parameters, which follow it in the source
+    r.diagnostics.sort_by_key(|d| d.span.start);
     Analysis {
         symbols: r.table,
         names: r.names,
+        types: r.types,
+        symbol_types: r.symbol_types,
         diagnostics: r.diagnostics,
     }
 }
@@ -91,9 +115,21 @@ fn declared_kind(decl: &Declaration, suffixes: &[DeclaratorSuffix]) -> SymbolKin
     }
 }
 
+/// First typed declaration of a name with linkage (a function or a file-scope variable).
+struct Linked {
+    ty: QualType,
+    span: Span,
+    /// Declared with `()`.
+    empty_parens: bool,
+}
+
 struct Resolver {
     table: SymbolTable,
     names: HashMap<Span, SymbolId>,
+    types: TypeTable,
+    symbol_types: HashMap<SymbolId, QualType>,
+    /// What later declarations of a name must agree with, block-scope prototypes included.
+    linked: HashMap<String, Linked>,
     diagnostics: Vec<Diagnostic>,
     /// First block-scope prototype of each function, by name. It has external linkage, so a later
     /// file-scope declaration of the name must agree with it although it is not in the file scope.
@@ -179,8 +215,98 @@ impl Resolver {
         }
     }
 
+    /// Records `ty` as the type of the symbol just declared as `name`, and checks it against earlier
+    /// declarations of the same function or file-scope variable.
+    fn set_type(
+        &mut self,
+        id: SymbolId,
+        name: &Ident,
+        ty: Option<QualType>,
+        suffixes: &[DeclaratorSuffix],
+    ) {
+        let Some(ty) = ty else { return };
+        self.symbol_types.entry(id).or_insert(ty);
+        let has_linkage = match self.table.symbol(id).kind {
+            SymbolKind::Function => true,
+            SymbolKind::Variable => self.at_file_scope(),
+            _ => false,
+        };
+        if !has_linkage {
+            return;
+        }
+        let new = Linked {
+            ty,
+            span: name.span,
+            empty_parens: matches!(suffixes, [DeclaratorSuffix::Function(p)] if p.params.is_empty()),
+        };
+        let Some(old) = self.linked.get(&name.name) else {
+            self.linked.insert(name.name.clone(), new);
+            return;
+        };
+        // a function/variable clash was already reported as E0302
+        let is_function = |q: QualType| matches!(self.types.get(q.ty), Type::Function(_));
+        if old.ty != ty && is_function(old.ty) == is_function(ty) {
+            let d = conflicting_types(name, &new, old, &self.types);
+            self.diagnostics.push(d);
+        }
+    }
+
+    /// The type spelled by declaration specifiers; `None` after an error.
+    fn base_type(&mut self, specs: &DeclSpecs) -> Option<QualType> {
+        walk_specs(self, specs);
+        match specs_type(specs) {
+            Ok(ty) => ty.map(|ty| QualType {
+                ty: self.types.intern(ty),
+                is_const: specs.is_const(),
+            }),
+            Err(d) => {
+                self.diagnostics.push(*d);
+                None
+            }
+        }
+    }
+
+    /// Walks a declarator and returns the type it gives to its name. `None` after an error and for
+    /// pointers and arrays, which the parser does not accept before Sprint 00-28.
+    fn declarator_type(
+        &mut self,
+        base: Option<QualType>,
+        pointers: &[PointerLevel],
+        suffixes: &[DeclaratorSuffix],
+    ) -> Option<QualType> {
+        let params = self.suffixes(suffixes);
+        if !pointers.is_empty() {
+            return None;
+        }
+        match suffixes {
+            [] => base,
+            [DeclaratorSuffix::Function(p)] => self.function_type(base, params, p.variadic),
+            [DeclaratorSuffix::Function(_), DeclaratorSuffix::Function(second), ..] => {
+                self.diagnostics.push(returns_function(second.span));
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn function_type(
+        &mut self,
+        ret: Option<QualType>,
+        params: Option<Vec<QualType>>,
+        variadic: bool,
+    ) -> Option<QualType> {
+        let ty = Type::Function(FunctionType {
+            ret: ret?.ty,
+            params: params?.iter().map(|p| p.ty).collect(),
+            variadic,
+        });
+        Some(QualType::unqualified(self.types.intern(ty)))
+    }
+
     /// Walks declarator suffixes: array sizes are expressions, a parameter list is a prototype scope.
-    fn suffixes(&mut self, suffixes: &[DeclaratorSuffix]) {
+    /// Returns the parameter types of the last list, if it is valid.
+    fn suffixes(&mut self, suffixes: &[DeclaratorSuffix]) -> Option<Vec<QualType>> {
+        let mut params = None;
         for s in suffixes {
             match s {
                 DeclaratorSuffix::Array { size, .. } => {
@@ -190,25 +316,68 @@ impl Resolver {
                 }
                 DeclaratorSuffix::Function(p) => {
                     self.table.push_scope(ScopeKind::Prototype, p.span);
-                    self.params(p);
+                    params = self.params(p);
                     self.table.pop_scope();
                 }
             }
         }
+        params
     }
 
-    /// Declares the named parameters in the current scope.
-    fn params(&mut self, list: &ParamList) {
+    /// Declares the named parameters in the current scope and returns the type of every parameter, or
+    /// `None` if one of them is invalid. `(void)` has no parameters.
+    fn params(&mut self, list: &ParamList) -> Option<Vec<QualType>> {
+        if list.is_void() && !list.variadic {
+            return Some(Vec::new());
+        }
+        let mut types = Some(Vec::new());
         for p in &list.params {
-            walk_specs(self, &p.specs);
-            match &p.declarator {
-                Some(ParamDeclarator::Named(d)) => {
-                    self.suffixes(&d.suffixes);
-                    self.declare(&d.name, SymbolKind::Parameter, false);
+            let base = self.base_type(&p.specs);
+            let (mut ty, name) = match &p.declarator {
+                Some(ParamDeclarator::Named(d)) => (
+                    self.declarator_type(base, &d.pointers, &d.suffixes),
+                    Some(&d.name),
+                ),
+                Some(ParamDeclarator::Abstract(a)) => {
+                    (self.declarator_type(base, &a.pointers, &a.suffixes), None)
                 }
-                Some(ParamDeclarator::Abstract(a)) => self.suffixes(&a.suffixes),
-                None => {}
+                None => (base, None),
+            };
+            if self.is_void(ty) {
+                self.diagnostics.push(void_parameter(name, p.span));
+                ty = None;
             }
+            if let Some(name) = name {
+                if let Some(id) = self.declare(name, SymbolKind::Parameter, false) {
+                    self.set_type(id, name, ty, &[]);
+                }
+            }
+            types = types.zip(ty).map(|(mut all, ty)| {
+                all.push(ty);
+                all
+            });
+        }
+        types
+    }
+
+    fn is_void(&self, ty: Option<QualType>) -> bool {
+        ty.is_some_and(|q| *self.types.get(q.ty) == Type::Void)
+    }
+
+    /// Reports `target` if it names a `const` object and is about to be modified. Only a plain name can
+    /// be an lvalue so far; other operands are checked by type checking (Sprint 00-15).
+    fn check_modifiable(&mut self, target: &Expr) {
+        let mut inner = target;
+        while let ExprKind::Paren(e) = &inner.kind {
+            inner = e;
+        }
+        let Some(&id) = self.names.get(&inner.span) else {
+            return;
+        };
+        if self.symbol_types.get(&id).is_some_and(|q| q.is_const) {
+            let sym = self.table.symbol(id);
+            let d = modifies_const(&sym.name, sym.kind, inner.span, sym.first_declaration());
+            self.diagnostics.push(d);
         }
     }
 
@@ -234,30 +403,46 @@ impl Visitor for Resolver {
     }
 
     fn visit_function(&mut self, f: &FunctionDef) {
-        walk_specs(self, &f.specs);
+        let ret = self.base_type(&f.specs);
+        let name = &f.declarator.name;
         // declared before its body, so the body can call it (recursion)
-        self.declare(&f.declarator.name, SymbolKind::Function, true);
+        let id = self.declare(name, SymbolKind::Function, true);
         let start = f.params().map_or(f.body.span, |p| p.span);
         self.table
             .push_scope(ScopeKind::Function, start.merge(f.body.span));
         if let Some(p) = f.params() {
-            self.params(p);
+            let params = self.params(p);
+            // the parser accepts a body only after a plain `name(params)`
+            let ty = self.function_type(ret, params, p.variadic);
+            if let Some(id) = id {
+                self.set_type(id, name, ty, &f.declarator.suffixes);
+            }
         }
         walk_block(self, &f.body);
         self.table.pop_scope();
     }
 
     fn visit_declaration(&mut self, d: &Declaration) {
-        walk_specs(self, &d.specs);
+        let base = self.base_type(&d.specs);
         for init in &d.declarators {
             let declarator = &init.declarator;
-            self.suffixes(&declarator.suffixes);
+            let name = &declarator.name;
+            let mut ty = self.declarator_type(base, &declarator.pointers, &declarator.suffixes);
             let kind = declared_kind(d, &declarator.suffixes);
             // a local variable is always a definition; at file scope only an initializer makes one
             let defines =
                 kind == SymbolKind::Variable && (init.init.is_some() || !self.at_file_scope());
-            self.declare(&declarator.name, kind, defines);
+            if kind == SymbolKind::Variable && self.is_void(ty) {
+                self.diagnostics.push(void_variable(name));
+                ty = None;
+            }
+            if let Some(id) = self.declare(name, kind, defines) {
+                self.set_type(id, name, ty, &declarator.suffixes);
+            }
             if let Some(i) = &init.init {
+                if kind == SymbolKind::Function {
+                    self.diagnostics.push(initialized_function(name, i.span));
+                }
                 walk_initializer(self, i);
             }
         }
@@ -298,6 +483,14 @@ impl Visitor for Resolver {
                 }
                 self.visit_expr(left);
                 right.into_iter().rev().for_each(|r| self.visit_expr(r));
+            }
+            ExprKind::Assign { lhs: target, .. }
+            | ExprKind::Unary {
+                op: UnaryOp::PreInc | UnaryOp::PreDec | UnaryOp::PostInc | UnaryOp::PostDec,
+                operand: target,
+            } => {
+                walk_expr(self, e);
+                self.check_modifiable(target);
             }
             _ => walk_expr(self, e),
         }
@@ -362,4 +555,72 @@ fn undeclared(name: &str, span: Span, called: bool) -> Diagnostic {
             .with_code("E0304")
             .with_label("not declared in this scope")
     }
+}
+
+/// `E0306`: a variable of type `void`.
+fn void_variable(name: &Ident) -> Diagnostic {
+    Diagnostic::error(
+        format!("variable `{}` has type `void`", name.name),
+        name.span,
+    )
+    .with_code("E0306")
+    .with_label("`void` has no values")
+}
+
+/// `E0306`: a `void` parameter other than the one in `(void)`.
+fn void_parameter(name: Option<&Ident>, span: Span) -> Diagnostic {
+    let message = match name {
+        Some(name) => format!("parameter `{}` has type `void`", name.name),
+        None => "parameter has type `void`".to_owned(),
+    };
+    Diagnostic::error(message, span)
+        .with_code("E0306")
+        .with_label("`void` has no values")
+        .with_note("only a lone, unnamed, unqualified `void` means \"no parameters\"")
+}
+
+/// `E0307`: `int f(void) = 1;`
+fn initialized_function(name: &Ident, init: Span) -> Diagnostic {
+    Diagnostic::error(
+        format!("function `{}` cannot have an initializer", name.name),
+        init,
+    )
+    .with_code("E0307")
+    .with_label("only objects can be initialized")
+    .with_secondary(name.span, "declared here as a function")
+}
+
+/// `E0308`: `int f(void)(void);`
+fn returns_function(second: Span) -> Diagnostic {
+    Diagnostic::error("a function cannot return a function", second)
+        .with_code("E0308")
+        .with_label("second parameter list")
+}
+
+/// `E0309`: declarations of one function or variable disagree on its type.
+fn conflicting_types(name: &Ident, new: &Linked, old: &Linked, types: &TypeTable) -> Diagnostic {
+    let d = Diagnostic::error(format!("conflicting types for `{}`", name.name), new.span)
+        .with_code("E0309")
+        .with_label(format!("declared here as `{}`", types.display(new.ty)))
+        .with_secondary(
+            old.span,
+            format!("previously declared as `{}`", types.display(old.ty)),
+        );
+    if new.empty_parens || old.empty_parens {
+        d.with_note("`()` means `(void)` in yekc (see docs/c-subset.md, DECL-09)")
+    } else {
+        d
+    }
+}
+
+/// `E0310`: assignment, `++` or `--` on a `const` object.
+fn modifies_const(name: &str, kind: SymbolKind, span: Span, declared: Span) -> Diagnostic {
+    let what = match kind {
+        SymbolKind::Parameter => "parameter",
+        _ => "variable",
+    };
+    Diagnostic::error(format!("cannot modify const {what} `{name}`"), span)
+        .with_code("E0310")
+        .with_label("modified here")
+        .with_secondary(declared, "declared `const` here")
 }

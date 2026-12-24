@@ -227,3 +227,33 @@ fn scope_errors_are_rendered_and_exit_one() {
     assert!(err.contains(&format!("{path}:4:16")), "{err}");
     assert!(err.contains("aborting due to 2 errors"), "{err}");
 }
+
+#[test]
+fn type_errors_are_rendered_and_exit_one() {
+    let f = temp_c(
+        "types.c",
+        "int f(int);
+long f(int);
+int main(void) {
+    const int x = 1;
+    x = 2;
+    return x;
+}
+",
+    );
+    let path = f.to_str().unwrap();
+    let o = yekc(&[path]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("error[E0309]: conflicting types for `f`"),
+        "{err}"
+    );
+    assert!(err.contains(&format!("{path}:2:6")), "{err}");
+    assert!(
+        err.contains("error[E0310]: cannot modify const variable `x`"),
+        "{err}"
+    );
+    assert!(err.contains(&format!("{path}:5:5")), "{err}");
+    assert!(err.contains("aborting due to 2 errors"), "{err}");
+}
