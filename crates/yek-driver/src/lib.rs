@@ -1,8 +1,8 @@
 //! Command-line handling and pipeline orchestration for `yekc`.
 //!
 //! Sprint 00-01 implements `--help` and `--version`; Sprint 00-05 reads each input, lexes it and
-//! prints lexical errors as rendered diagnostics; Sprint 00-11 parses it too and prints syntax errors; Sprint 00-12 runs the
-//! file-scope symbol pass and prints its errors. Argument parsing is
+//! prints lexical errors as rendered diagnostics; Sprint 00-11 parses it too and prints syntax errors; Sprint 00-12 adds
+//! semantic analysis (`yek_sema::analyze`) and prints its errors. Argument parsing is
 //! hand-written on `std` to keep the dependency set empty (see ADR-0004).
 //! The parser is a pure function over a string slice so it is unit-testable
 //! without spawning processes.

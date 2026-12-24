@@ -1,8 +1,7 @@
 //! The symbol table: symbols, the scope tree and name lookup. (Sprint 00-12)
 //!
 //! The table is **policy-free**: it stores what it is told and answers lookups, but it does not decide
-//! whether a redeclaration is legal. Those C rules live in the passes that fill it ([`crate::collect`]
-//! for file scope, Sprint 00-13 for block and parameter scopes).
+//! whether a redeclaration is legal. Those C rules live in the passes that fill it ([`crate::resolve`]).
 //!
 //! - Symbols live in an arena and are named by [`SymbolId`]; scopes likewise by [`ScopeId`].
 //! - Scopes form a tree rooted at the file scope. [`SymbolTable::push_scope`] opens a child of the

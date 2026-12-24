@@ -64,7 +64,8 @@ pub fn walk_declaration<V: Visitor>(v: &mut V, d: &Declaration) {
     }
 }
 
-fn walk_block<V: Visitor>(v: &mut V, b: &Block) {
+/// Walks the items of a block.
+pub fn walk_block<V: Visitor>(v: &mut V, b: &Block) {
     for item in &b.items {
         match item {
             BlockItem::Decl(d) => v.visit_declaration(d),
@@ -73,14 +74,16 @@ fn walk_block<V: Visitor>(v: &mut V, b: &Block) {
     }
 }
 
-fn walk_initializer<V: Visitor>(v: &mut V, i: &Initializer) {
+/// Walks the expressions of an initializer.
+pub fn walk_initializer<V: Visitor>(v: &mut V, i: &Initializer) {
     match &i.kind {
         InitializerKind::Expr(e) => v.visit_expr(e),
         InitializerKind::List(items) => items.iter().for_each(|i| walk_initializer(v, i)),
     }
 }
 
-fn walk_specs<V: Visitor>(v: &mut V, specs: &DeclSpecs) {
+/// Walks the expressions inside struct and enum bodies.
+pub fn walk_specs<V: Visitor>(v: &mut V, specs: &DeclSpecs) {
     for t in &specs.types {
         match &t.node {
             TypeSpecifier::Struct(s) => {

@@ -1,15 +1,15 @@
 # Semantic analysis
 
 `yek-sema` turns the AST of [ast.md](ast.md) into symbol and type information (Sprints 00-12 .. 00-17).
-Sprint 00-12 delivered the **symbol table** and the **file-scope pass**. The crate depends on `yek-ast` and
+Done so far: the **symbol table** (00-12) and **scope management** (00-13). The crate depends on `yek-ast` and
 `yek-diagnostics` only; its tests also use `yek-parser` (a dev-dependency) to build input trees from real source.
 
 ## API
 | Item | Purpose |
 |---|---|
-| `analyze(&TranslationUnit) -> Analysis` | entry point called by the driver; in Sprint 00-12 it runs `collect_file_scope` |
-| `collect_file_scope(&TranslationUnit) -> Analysis` | enters every top-level name, reports E0301/E0302 |
-| `Analysis { symbols, diagnostics }` | the table (filled as far as possible even with errors) and the errors, in source order |
+| `analyze(&TranslationUnit) -> Analysis` | entry point called by the driver |
+| `Analysis { symbols, names, diagnostics }` | the table (filled as far as possible even with errors), the symbol of each identifier occurrence, and the errors in source order |
+| `Analysis::symbol_at(span)` | the symbol named by the identifier written at `span` |
 | `SymbolTable` | symbols and the scope tree; see below |
 | `Symbol { name, kind, scope, declarations, definition }` | one entity; `declarations` are the name spans of every declaration, `definition` the name span of the body or initialized declaration |
 | `SymbolKind` | `Function`, `Variable`, `Parameter`, `Typedef`, `EnumConstant`, `StructTag`, `EnumTag` |
@@ -39,34 +39,55 @@ scope 0 file 0..50
     parameter n decl 20..21
 ```
 
-## File-scope pass (Sprint 00-12)
-Every function definition, prototype and file-scope variable declarator is entered in the file scope, in source
-order. The kind comes from the declarator: a `(...)` suffix makes a function, `typedef` a typedef name, anything else a
-variable.
+## Declaring and resolving names (Sprints 00-12, 00-13)
+`resolve` walks the file once, in source order. It enters every declared name in its scope and binds every identifier
+in an expression to the innermost declaration visible at that point (ISO C17 6.2.1).
+
+| Construct | Scope |
+|---|---|
+| function definition | one `Function` scope for the parameters **and** the outermost block of the body |
+| parameter list of a prototype | `Prototype` |
+| any other `{ ... }` | `Block` |
+| `for (int i = 0; ...) body` | `For`, around the clauses and the body; a `{}` body is a `Block` inside it. No scope if the first clause is not a declaration |
+
+ISO C also makes every `if`/loop statement and its substatements blocks. Nothing in the subset can declare a name
+there without braces, so those scopes are not opened.
+
+A name is visible from the end of its declarator: `int x = x;` refers to the new `x`, `int a = b, b;` does not see
+`b`, and a function must be declared before the call. The kind comes from the declarator: a `(...)` suffix makes a
+function, `typedef` a typedef name, anything else a variable.
 
 | Situation | Result |
 |---|---|
 | `int f(int); int f(int a); int f(int b) {...}` | one function symbol, three declarations, defined by the body |
-| `int x; int x;` / `int x; int x = 1;` | one variable (tentative definitions, ISO C17 6.9.2) |
-| second body of `f`, second `int x = ...` | **E0301** `redefinition of function `f`` / `redefinition of variable `x``, secondary label on the first definition |
-| `int x; int x(void);`, `int f(void); int f;` | **E0302** ``x` redeclared as a different kind of symbol``, secondary label on the first declaration |
+| file scope `int x; int x;` / `int x; int x = 1;` | one variable (tentative definitions, ISO C17 6.9.2) |
+| second body of `f`, second file-scope `int x = ...` | **E0301** `redefinition of function `f`` / `redefinition of variable `x`` |
+| `int x; int x(void);`, `int f(void); int f;` in one scope | **E0302** ``x` redeclared as a different kind of symbol`` |
+| `int x;` at file scope and `int x(void);` in a block, in either order | **E0302**: a block-scope prototype has external linkage |
+| `{ int x; int x; }`, `int f(int a, int a)`, `int f(int a) { int a; }` | **E0303** ``x` is already declared in this scope`` |
+| a name with no visible declaration | **E0304** `use of undeclared identifier `x`` / `call to undeclared function `f``; once per name in each function |
 | `typedef int T; typedef int T;` | allowed (C11); only reachable from hand-built trees until `typedef` parses (Sprint 00-29) |
 
-A declaration that caused an error is not recorded; the symbol keeps its first kind and definition. Analysis runs only
-on a file that parsed without errors, because the parser returns no partial tree.
+E0301..E0303 carry a secondary label on the earlier declaration. A declaration that caused an error is not recorded and
+the symbol keeps its first kind and definition (exception: a file-scope variable that clashes with an earlier
+block-scope prototype is entered, so that its uses do not cause more errors). Analysis runs only on a file that
+parsed without errors, because the parser returns no partial tree.
 
-Not checked yet: whether the declarations agree on their types (`int f(void);` then `long f(void) {...}`; Sprints
-00-14/00-16), `main`'s signature (Sprint 00-16), linkage (`static`/`extern`, Sprint 00-29).
+**Occurrences.** The AST has no node ids, so `Analysis::names` maps the *span* of each identifier (declarator, parameter
+name or use) to its symbol. Every identifier of a file has its own source text, so spans are unique; the preprocessor
+(Sprint 00-30) must preserve that or replace the key.
 
 ## Errors
 | Code | When |
 |---|---|
-| E0301 | a second definition of a file-scope function or variable |
+| E0301 | a second definition of a function or file-scope variable |
 | E0302 | a name redeclared as a different kind of symbol |
+| E0303 | a local variable or parameter declared twice in one scope |
+| E0304 | an identifier with no visible declaration |
 
 ## Not here (next sprints)
-- **Sprint 00-13, scope management:** walking function bodies with the `Function`, `Block`, `For` and `Prototype`
-  scopes; parameters and locals; duplicate names in one block or parameter list; resolving identifiers in expressions
-  (undeclared names); shadowing. The `ScopeKind`s and `Parameter` kind already exist for it.
-- Typedef-name feedback to the parser (grammar ambiguity 1) needs block scopes and `typedef` parsing.
-- Types (00-14), type checking (00-15), function semantics such as `return` types and `break` placement (00-16).
+- Types (00-14): whether declarations agree on their types (`int f(void);` then `long f(void) {...}`).
+- Type checking (00-15); function semantics (00-16): `return` types, `break` placement, unnamed parameters in a
+  definition, `main`'s signature.
+- Tags, enumeration constants, `typedef`, linkage (`static`/`extern`) and typedef-name feedback to the parser (grammar
+  ambiguity 1): Sprint 00-29, when those declarations parse.
