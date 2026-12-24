@@ -21,7 +21,7 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 13 | Scope management | ACTIVE (awaiting approval) |
 | 14 | Type system | ACTIVE (awaiting approval) |
 | 15 | Type checking | ACTIVE (awaiting approval) |
-| 16 | Function semantics | PLANNED |
+| 16 | Function semantics | ACTIVE (awaiting approval) |
 | 17 | Semantic diagnostics | PLANNED |
 | 18 | YEK IR | PLANNED |
 | 19 | IR lowering | PLANNED |
@@ -262,3 +262,17 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [ ] CI verified on GitHub
 - [ ] Maintainer approval
 - Not in this sprint: `return` against the function's type, `break`/`continue` placement, unnamed parameters in a definition, `main` (Sprint 16); warnings (Sprint 17); casts to typedef names (Sprint 29); constant expressions in array sizes, enumerators and `#if` (Sprints 28-30, which use `eval_constant` or the same rules).
+
+## Sprint 00-16 acceptance criteria
+- [x] `return`: a value is required in a function that returns one (E0322) and forbidden in a `void` function, even one of type `void` (E0321); the value must be usable (E0313, E0314)
+- [x] `break` and `continue` only inside a loop (E0323)
+- [x] A function definition names all its parameters (E0324)
+- [x] `main` is `int main(void)` (E0325); the form with `argv` follows with pointers (Sprint 28)
+- [x] Codes E0321..E0325 registered in [docs/diagnostics.md](docs/diagnostics.md) (a test keeps them in sync)
+- [x] Tests: every rule in every loop and nesting form, return values of every type, no follow-up errors after an invalid return type or conflicting declaration, pinned rendering; CLI test
+- [x] Documented: [docs/sema.md](docs/sema.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- No `docs/c-subset.md` row changes status: DECL-02, STMT-06 and STMT-07 were already DONE.
+- Not in this sprint: warnings, such as a function that can end without returning its value, unused names or unreachable code (Sprint 17); a missing `main` (a link error, Sprint 27); `main(int, char **)` (Sprint 28).

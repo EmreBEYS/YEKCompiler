@@ -284,3 +284,30 @@ int main(void) {
     );
     assert!(err.contains("aborting due to 2 errors"), "{err}");
 }
+
+#[test]
+fn function_errors_are_rendered_and_exit_one() {
+    let f = temp_c(
+        "functions.c",
+        "void log(int) { return 1; }
+int main(void) {
+    break;
+    return;
+}
+",
+    );
+    let path = f.to_str().unwrap();
+    let o = yekc(&[path]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    for (code, at) in [
+        ("E0324", "1:10"),
+        ("E0321", "1:24"),
+        ("E0323", "3:5"),
+        ("E0322", "4:5"),
+    ] {
+        assert!(err.contains(&format!("error[{code}]")), "{code}: {err}");
+        assert!(err.contains(&format!("{path}:{at}")), "{at}: {err}");
+    }
+    assert!(err.contains("aborting due to 4 errors"), "{err}");
+}
