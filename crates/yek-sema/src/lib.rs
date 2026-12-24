@@ -8,10 +8,11 @@
 //! - [`types`] (Sprint 00-14): the integer types, `void` and function types, their layout, and the
 //!   meaning of type specifiers. The [`resolve`] walk gives every symbol its type (`E0305`..`E0309`).
 //! - [`check`] (Sprint 00-15): the type of every expression, and the operands, calls, assignments and
-//!   initializers that C does not allow (`E0305`, `E0310`..`E0320`).
+//!   initializers that C does not allow (`E0305`, `E0310`..`E0320`). Also (Sprint 00-16) `return`, `break`,
+//!   `continue`, the parameters of definitions and the type of `main` (`E0321`..`E0325`).
 //! - [`consteval`] (Sprint 00-15): the value of integer constant expressions.
 //!
-//! [`analyze`] is the entry point the driver calls; Sprint 00-16 extends it with function semantics.
+//! [`analyze`] is the entry point the driver calls.
 //!
 //! See `docs/sema.md` for the design and the error codes (`E03xx`).
 
@@ -34,7 +35,8 @@ pub use types::{
 use yek_ast::TranslationUnit;
 
 /// Runs semantic analysis on a parsed translation unit for a target with the given data model: declares,
-/// types and resolves every name, then checks every expression.
+/// types and resolves every name, then checks every expression
+/// and function body.
 pub fn analyze(unit: &TranslationUnit, model: DataModel) -> Analysis {
     let mut analysis = resolve::resolve(unit, model);
     check::check(unit, &mut analysis);

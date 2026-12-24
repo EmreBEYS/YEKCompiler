@@ -37,7 +37,7 @@ error: aborting due to 1 error (main.c)
 
 ## Driver behaviour (`yekc`)
 For each input file `yekc` reads the text, lexes and parses it, runs semantic analysis on a file without syntax
-errors (names, scopes, types and expressions so far, Sprint 00-15), and prints every diagnostic to **stderr**; then a summary line.
+errors (names, scopes, types, expressions and functions, Sprint 00-16), and prints every diagnostic to **stderr**; then a summary line.
 Exit codes: `0` success, `1` input had errors or could not be read, `2` usage error, `3` valid input but
 compilation is not implemented yet (this changes as the pipeline grows). Unreadable or non-UTF-8 files report
 `yekc: error: cannot read '<path>': <reason>` and exit `1`.
@@ -92,6 +92,11 @@ Warnings will use `W` with the same ranges.
 | E0318 | sema | file-scope initializer that is not a constant expression |
 | E0319 | sema | overflow, division by zero or an invalid shift count in a constant expression |
 | E0320 | sema | string literal: needs array types (TYPE-07, Sprint 00-28) |
+| E0321 | sema | `return` with an expression in a `void` function (secondary label on the function) |
+| E0322 | sema | `return` without a value in a function that returns one (secondary label on the function) |
+| E0323 | sema | `break` or `continue` outside a loop |
+| E0324 | sema | unnamed parameter in a function definition |
+| E0325 | sema | `main` declared with another type than `int (void)` |
 
 The test `lexer_codes_are_documented` in `crates/yek-lexer/tests/lexer.rs` fails if a lexer code is missing here.
 

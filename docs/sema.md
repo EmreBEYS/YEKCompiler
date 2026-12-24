@@ -2,7 +2,8 @@
 
 `yek-sema` turns the AST of [ast.md](ast.md) into symbol and type information (Sprints 00-12 .. 00-17).
 Done so far: the **symbol table** (00-12), **scope management** (00-13),
-the **type system** (00-14) and **type checking** (00-15). The crate depends on `yek-ast` and
+the **type system** (00-14), **type checking** (00-15)
+and **function semantics** (00-16). The crate depends on `yek-ast` and
 `yek-diagnostics` only; its tests also use `yek-parser` (a dev-dependency) to build input trees from real source.
 
 ## API
@@ -140,6 +141,25 @@ be constant, but only evaluated ones must be defined: `1 || 1 / 0` is 1, `1 || x
 allow the excluded operators in operands that are not evaluated; yekc does not. File-scope initializers must be
 constant (E0318), and undefined behaviour in them is E0319; elsewhere it is not diagnosed.
 
+## Functions (Sprint 00-16)
+Checked by `check` together with the expressions of the body:
+
+| Situation | Result |
+|---|---|
+| `return 1;` in a `void` function; also `return v();` with a `void` call (ISO C17 6.8.6.4p1) | **E0321** |
+| `return;` in a function that returns a value | **E0322** |
+| `return v();` in a function that returns a value | **E0313**, as for any value |
+| `break;` or `continue;` outside `while`, `do` and `for` | **E0323** |
+| `int f(int) { ... }` | **E0324**, once per unnamed parameter; prototypes may omit names |
+| `void main(void)`, `int main(int)` | **E0325**, at the first declaration of `main` |
+
+The returned value converts to the return type like an assignment. The return type is the one the definition spells, so
+a conflict with a prototype (E0309) does not cause errors in the body.
+
+Reaching the closing `}` of a function that returns a value is not an error: the behaviour is undefined only if the
+caller uses the value (6.9.1p12), and `main` returns 0 (5.1.2.2.3). Lowering (Sprint 00-19) must handle both. A file
+without `main` is fine; the linker needs it, not the compiler.
+
 ## Errors
 | Code | When |
 |---|---|
@@ -163,9 +183,13 @@ constant (E0318), and undefined behaviour in them is E0319; elsewhere it is not 
 | E0318 | a file-scope initializer that is not constant |
 | E0319 | undefined behaviour in a constant expression |
 | E0320 | a string literal (needs arrays, Sprint 00-28) |
+| E0321 | a value returned from a `void` function |
+| E0322 | `return` without a value in any other function |
+| E0323 | `break` or `continue` outside a loop |
+| E0324 | an unnamed parameter in a definition |
+| E0325 | `main` with a type other than `int (void)` |
 
 ## Not here (next sprints)
-- Function semantics (00-16): `return` types, `break` placement, unnamed parameters in a
-  definition, `main`'s signature.
+- Warnings (00-17), such as a function that can end without returning its value.
 - Tags, enumeration constants, `typedef`, linkage (`static`/`extern`) and typedef-name feedback to the parser (grammar
   ambiguity 1): Sprint 00-29, when those declarations parse.

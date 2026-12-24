@@ -425,7 +425,7 @@ fn sema_codes_are_documented() {
         "/../../docs/diagnostics.md"
     ))
     .unwrap();
-    for n in 301..=320 {
+    for n in 301..=325 {
         let code = format!("E0{n}");
         assert!(
             doc.contains(&format!("| {code} | sema |")),

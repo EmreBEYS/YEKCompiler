@@ -1,4 +1,5 @@
-//! Type checking of expressions. (Sprint 00-15, EXPR-10 and EXPR-11)
+//! Type checking of expressions (Sprint 00-15, EXPR-10 and EXPR-11) and the rules for functions
+//! (Sprint 00-16).
 //!
 //! Runs after [`crate::resolve`] and records the type of every expression in
 //! [`Analysis::expr_types`]. Implicit conversions are not recorded: they follow from the types of the
@@ -15,34 +16,133 @@
 //! value, `E0314` function used as a value, `E0315` call of something that is not a function, `E0316`
 //! wrong number of arguments, `E0317` `sizeof` of `void` or a function, `E0318` file-scope initializer
 //! that is not constant, `E0319` undefined behaviour in a constant expression, `E0320` string literal.
+//!
+//! Functions: `E0321` value returned from a `void` function, `E0322` `return` without a value in any other
+//! function, `E0323` `break` or `continue` outside a loop, `E0324` unnamed parameter in a definition,
+//! `E0325` wrong type of `main`. Reaching the `}` of a function that returns a value is not an error: it is
+//! undefined only if the caller uses the value (ISO C17 6.9.1p12), and `main` then returns 0.
 
 use yek_ast::{
-    BinaryOp, Block, BlockItem, Declaration, Expr, ExprKind, ExternalDecl, ForInit,
-    InitializerKind, Stmt, StmtKind, TranslationUnit, TypeName, UnaryOp,
+    BinaryOp, Block, BlockItem, Declaration, Expr, ExprKind, ExternalDecl, ForInit, FunctionDef,
+    Ident, InitializerKind, Stmt, StmtKind, TranslationUnit, TypeName, UnaryOp,
 };
 use yek_diagnostics::{Diagnostic, Span};
 
 use crate::consteval::{left_chain, ConstError, ConstErrorKind};
 use crate::resolve::Analysis;
-use crate::symbol::{Symbol, SymbolId, SymbolKind};
+use crate::symbol::{Namespace, ScopeId, Symbol, SymbolId, SymbolKind};
 use crate::types::{int_literal_type, specs_type, IntType, Type, TypeId};
 
 /// Types and checks every expression of `unit`.
 pub(crate) fn check(unit: &TranslationUnit, analysis: &mut Analysis) {
-    let mut c = Checker { a: analysis };
+    let mut c = Checker {
+        a: analysis,
+        function: None,
+        loops: 0,
+    };
     for item in &unit.items {
         match item {
-            ExternalDecl::Function(f) => c.block(&f.body),
+            ExternalDecl::Function(f) => c.function(f),
             ExternalDecl::Declaration(d) => c.declaration(d, true),
         }
     }
+    c.main_type();
 }
 
 struct Checker<'a> {
     a: &'a mut Analysis,
+    /// The function whose body is being checked.
+    function: Option<Function<'a>>,
+    /// Number of loops around the current statement.
+    loops: usize,
 }
 
-impl Checker<'_> {
+/// What a `return` statement needs to know about its function.
+#[derive(Clone)]
+struct Function<'a> {
+    name: &'a Ident,
+    /// The return type spelled by this definition, even if another declaration disagrees with it.
+    /// `None` if it is invalid.
+    ret: Option<Type>,
+}
+
+impl<'a> Checker<'a> {
+    // ---- functions --------------------------------------------------------------------------------
+
+    fn function(&mut self, f: &'a FunctionDef) {
+        let name = &f.declarator.name;
+        if let Some(list) = f.params().filter(|p| !p.is_void()) {
+            for p in list.params.iter().filter(|p| p.declarator.is_none()) {
+                // a `void` parameter is already an error, and a name would not help
+                if !matches!(specs_type(&p.specs), Ok(Some(Type::Void))) {
+                    self.a.diagnostics.push(unnamed_parameter(name, p.span));
+                }
+            }
+        }
+        self.function = Some(Function {
+            name,
+            // an invalid type was reported when the function was declared
+            ret: specs_type(&f.specs).ok().flatten(),
+        });
+        self.block(&f.body);
+        self.function = None;
+    }
+
+    /// `return;` or `return e;` (ISO C17 6.8.6.4p1).
+    fn return_stmt(&mut self, value: &Option<Expr>, span: Span) {
+        let function = self.function.clone().expect("inside a function body");
+        match (value, function.ret) {
+            // even an expression of type `void` is not allowed here
+            (Some(e), Some(Type::Void)) => {
+                if self.expr(e).is_some() {
+                    let d = value_from_void(function.name, e.span);
+                    self.a.diagnostics.push(d);
+                }
+            }
+            (Some(e), Some(_)) => {
+                self.value(e);
+            }
+            (None, Some(Type::Int(t))) => {
+                let d = missing_value(function.name, t, span);
+                self.a.diagnostics.push(d);
+            }
+            // the return type is invalid, or `return;` in a `void` function
+            _ => self.optional(value),
+        }
+    }
+
+    /// `break;` or `continue;` (ISO C17 6.8.6.2p1, 6.8.6.3p1; the subset has no `switch`).
+    fn jump(&mut self, what: &str, span: Span) {
+        if self.loops == 0 {
+            self.a.diagnostics.push(outside_loop(what, span));
+        }
+    }
+
+    fn loop_body(&mut self, body: &Stmt) {
+        self.loops += 1;
+        self.stmt(body);
+        self.loops -= 1;
+    }
+
+    /// `main` is `int main(void)` (ISO C17 5.1.2.2.1; the form with `argv` needs pointers).
+    fn main_type(&mut self) {
+        let symbols = &self.a.symbols;
+        let Some(id) = symbols.lookup_in(ScopeId::FILE, "main", Namespace::Ordinary) else {
+            return;
+        };
+        let Some(ty) = self.a.type_of(id) else { return };
+        let Type::Function(f) = self.a.types.get(ty.ty) else {
+            return;
+        };
+        let returns_int = *self.a.types.get(f.ret) == Type::Int(IntType::Int);
+        let has_params = !f.params.is_empty() || f.variadic;
+        if !returns_int || has_params {
+            let at = symbols.symbol(id).first_declaration();
+            let d = wrong_main(at, &self.a.types.display(ty), has_params);
+            self.a.diagnostics.push(d);
+        }
+    }
+
     // ---- declarations and statements --------------------------------------------------------------
 
     fn declaration(&mut self, d: &Declaration, file_scope: bool) {
@@ -74,7 +174,8 @@ impl Checker<'_> {
     fn stmt(&mut self, s: &Stmt) {
         match &s.kind {
             StmtKind::Compound(b) => self.block(b),
-            StmtKind::Expr(e) | StmtKind::Return(e) => self.optional(e),
+            StmtKind::Expr(e) => self.optional(e),
+            StmtKind::Return(e) => self.return_stmt(e, s.span),
             StmtKind::If {
                 cond,
                 then,
@@ -88,7 +189,7 @@ impl Checker<'_> {
             }
             StmtKind::While { cond, body } | StmtKind::DoWhile { body, cond } => {
                 self.value(cond);
-                self.stmt(body);
+                self.loop_body(body);
             }
             StmtKind::For {
                 init,
@@ -104,9 +205,10 @@ impl Checker<'_> {
                     self.value(e);
                 }
                 self.optional(step);
-                self.stmt(body);
+                self.loop_body(body);
             }
-            StmtKind::Continue | StmtKind::Break => {}
+            StmtKind::Continue => self.jump("continue", s.span),
+            StmtKind::Break => self.jump("break", s.span),
         }
     }
 
@@ -485,4 +587,58 @@ fn string_literal(span: Span) -> Diagnostic {
     )
     .with_code("E0320")
     .with_label("needs an array type")
+}
+
+/// `E0321`: `return e;` in a `void` function.
+fn value_from_void(function: &Ident, value: Span) -> Diagnostic {
+    Diagnostic::error(
+        format!("void function `{}` cannot return a value", function.name),
+        value,
+    )
+    .with_code("E0321")
+    .with_label("only `return;` is allowed")
+    .with_secondary(function.span, "returns `void`")
+}
+
+/// `E0322`: `return;` in a function that returns a value.
+fn missing_value(function: &Ident, ret: IntType, span: Span) -> Diagnostic {
+    let ty = ret.as_str();
+    Diagnostic::error(
+        format!("function `{}` must return a value", function.name),
+        span,
+    )
+    .with_code("E0322")
+    .with_label(format!("expected a value of type `{ty}`"))
+    .with_secondary(function.span, format!("returns `{ty}`"))
+}
+
+/// `E0323`: `break` or `continue` that is not in a loop.
+fn outside_loop(what: &str, span: Span) -> Diagnostic {
+    Diagnostic::error(format!("`{what}` outside of a loop"), span)
+        .with_code("E0323")
+        .with_label("not inside `while`, `do` or `for`")
+}
+
+/// `E0324`: a definition must name its parameters (ISO C17 6.9.1p5).
+fn unnamed_parameter(function: &Ident, span: Span) -> Diagnostic {
+    Diagnostic::error(
+        format!("unnamed parameter in the definition of `{}`", function.name),
+        span,
+    )
+    .with_code("E0324")
+    .with_label("needs a name")
+}
+
+/// `E0325`: `main` has another type than `int (void)`.
+fn wrong_main(span: Span, ty: &str, has_params: bool) -> Diagnostic {
+    let d = Diagnostic::error("`main` must be declared as `int main(void)`", span)
+        .with_code("E0325")
+        .with_label(format!("declared here as `{ty}`"));
+    if has_params {
+        d.with_note(
+            "`int main(int argc, char **argv)` needs pointers (see docs/c-subset.md, TYPE-06; planned for Sprint 00-28)",
+        )
+    } else {
+        d
+    }
 }
