@@ -30,6 +30,9 @@ Sprint 00-09 the **statement parser**, Sprint 00-10 the **loops**, Sprint 00-11 
 - **Comma** builds one `Comma` node with all operands.
 - **Unary**: `+ - ! ~ ++ --` are prefix operators; postfix `++ --` bind tighter, so `++x++` is `++(x++)` and
   `a+++b` is `(a++) + b` (maximal munch in the lexer).
+- **Casts and `sizeof`** (Sprint 00-15, EXPR-10): `(` followed by a type keyword starts a type name. A cast applies to
+  the next `cast_expr`, so `(int)a + b` is `((int)a) + b`; `sizeof (int) * 2` is a product, because `sizeof (type)` is
+  complete; `++(int)a` is an error, because `++` takes a `unary_expr`. A cast is never the left side of `=` (E0203).
 - Parentheses are kept as `Paren`; every node's span covers its operands and the parentheses it owns.
 
 ## Errors
@@ -45,19 +48,20 @@ not produce a second diagnostic.
 | E0204 | a literal that could not be decoded without the lexer having said why (defensive) |
 | E0205 | a keyword outside the subset used as a specifier: `` `float` is not supported by yekc (see docs/c-subset.md, TYPE-11) `` |
 | E0206 | declaration without a type specifier (`const x;`; implicit `int` is DECL-09) |
+| E0208 | a compound literal `(int){1}` (DECL-10) |
 | E0207 | statement outside the subset: `` `goto` is not supported by yekc (see docs/c-subset.md, STMT-09) `` |
 
 ## Not supported yet (E0202)
 | Construct | Row | Sprint |
 |---|---|---|
-| casts `(T)x`, `sizeof` | EXPR-10 | 15 |
+| pointer and array type names, `(int *)p`, `sizeof(int[3])` | TYPE-06/07 | 28 |
 | `&x`, `*p`, `a[i]` | EXPR-12 | 28 |
 | `.` and `->` | EXPR-13 | 29 |
 | adjacent string literals | LEX-06 | 28 |
 
 A cast is detected only when `(` is followed by a type keyword (`int`, `unsigned`, `struct`, `const`, ...). A cast to a
-typedef name looks like a parenthesised identifier; telling them apart needs the typedef set, which arrives with the
-symbol table (grammar ambiguity 1).
+typedef name looks like a parenthesised identifier; telling them apart needs the typedef set, which arrives with
+`typedef` in Sprint 29 (grammar ambiguity 1).
 
 ## Declarations (Sprint 00-08, DECL-01)
 `declaration ::= declaration_specifiers [ init_declarator_list ] ';'`. Accepted now: specifiers `void char short int long

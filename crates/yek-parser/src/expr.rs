@@ -1,9 +1,11 @@
 //! Expression parsing: precedence climbing over the token stream.
 
-use yek_ast::{AssignOp, BinaryOp, Expr, ExprKind, IntLit, IntRadix, Span, UnaryOp};
+use yek_ast::{AssignOp, BinaryOp, Expr, ExprKind, IntLit, IntRadix, Span, TypeName, UnaryOp};
 use yek_diagnostics::Diagnostic;
 use yek_lexer::literal::{decode_char, decode_int, decode_string, Radix};
 use yek_lexer::{lex, Keyword, Punct, Token, TokenKind};
+
+use crate::decl::starts_specifiers;
 
 /// Marker: an error was already recorded in the parser's diagnostics.
 #[derive(Debug, Clone, Copy)]
@@ -101,6 +103,11 @@ impl<'a> Parser<'a> {
             self.pos += 1;
         }
         t
+    }
+
+    /// The token before the next one.
+    fn previous(&self) -> Token {
+        self.tokens[self.pos.saturating_sub(1)]
     }
 
     pub(crate) fn eat(&mut self, p: Punct) -> Option<Token> {
@@ -248,7 +255,7 @@ impl<'a> Parser<'a> {
     /// Precedence climbing for the left-associative binary operators (levels from
     /// [`BinaryOp::precedence`]; `min_prec` is the loosest level accepted).
     fn binary(&mut self, min_prec: u8) -> PResult<Expr> {
-        let mut lhs = self.unary()?;
+        let mut lhs = self.cast()?;
         while let TokenKind::Punct(p) = self.peek().kind {
             let Some(op) = binary_op(p) else { break };
             let prec = op.precedence();
@@ -270,7 +277,71 @@ impl<'a> Parser<'a> {
         Ok(lhs)
     }
 
-    /// `unary_expr` (casts are rejected, see [`Parser::cast_or_paren_check`]).
+    /// `cast_expr ::= unary_expr | '(' type_name ')' cast_expr`
+    fn cast(&mut self) -> PResult<Expr> {
+        if !self.at_type_in_parens() {
+            return self.unary();
+        }
+        let open = self.bump();
+        let ty = self.type_name_in_parens(open)?;
+        let operand = self.cast()?;
+        let span = open.span.merge(operand.span);
+        Ok(Expr::new(
+            ExprKind::Cast {
+                ty: Box::new(ty),
+                operand: Box::new(operand),
+            },
+            span,
+        ))
+    }
+
+    /// `'sizeof' unary_expr | 'sizeof' '(' type_name ')'`
+    fn sizeof(&mut self) -> PResult<Expr> {
+        let keyword = self.bump();
+        if !self.at_type_in_parens() {
+            let operand = self.unary()?;
+            let span = keyword.span.merge(operand.span);
+            return Ok(Expr::new(ExprKind::SizeofExpr(Box::new(operand)), span));
+        }
+        let open = self.bump();
+        let ty = self.type_name_in_parens(open)?;
+        // the token just consumed is the `)`
+        let span = keyword.span.merge(self.previous().span);
+        Ok(Expr::new(ExprKind::SizeofType(Box::new(ty)), span))
+    }
+
+    /// True for `(` followed by a keyword that begins a type. A typedef name is an identifier and looks
+    /// like a parenthesised expression (grammar ambiguity 1).
+    fn at_type_in_parens(&self) -> bool {
+        self.peek().is_punct(Punct::LParen) && starts_specifiers(self.peek_nth(1))
+    }
+
+    /// The `type_name ')'` of a cast or `sizeof`, after its `(`.
+    fn type_name_in_parens(&mut self, open: Token) -> PResult<TypeName> {
+        let ty = self.type_name()?;
+        if self.eat(Punct::RParen).is_none() {
+            return Err(self.unexpected_unclosed(
+                "`)` after the type name",
+                open.span,
+                "unclosed `(` here",
+            ));
+        }
+        let next = self.peek();
+        if next.is_punct(Punct::LBrace) {
+            self.diags.push(
+                Diagnostic::error(
+                    "a compound literal is not supported by yekc (see docs/c-subset.md, DECL-10)",
+                    open.span.merge(next.span),
+                )
+                .with_code("E0208")
+                .with_label("not part of the supported C subset"),
+            );
+            return Err(Reported);
+        }
+        Ok(ty)
+    }
+
+    /// `unary_expr`; the operand of `+ - ! ~` is a `cast_expr`, that of `++ --` a `unary_expr`.
     fn unary(&mut self) -> PResult<Expr> {
         let t = self.peek();
         let op = match t.kind {
@@ -287,14 +358,17 @@ impl<'a> Parser<'a> {
                 return Err(self.not_yet(t.span, "the dereference operator `*`", "EXPR-12", 28))
             }
             TokenKind::Keyword(Keyword::Sizeof) => {
-                return Err(self.not_yet(t.span, "`sizeof`", "EXPR-10", 15))
+                return self.sizeof();
             }
             _ => None,
         };
         match op {
             Some(op) => {
                 self.bump();
-                let operand = self.unary()?;
+                let operand = match op {
+                    UnaryOp::PreInc | UnaryOp::PreDec => self.unary()?,
+                    _ => self.cast()?,
+                };
                 let span = t.span.merge(operand.span);
                 Ok(Expr::new(
                     ExprKind::Unary {
@@ -370,17 +444,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// True if `t` can begin a `type_name` without knowing typedef names.
-    fn starts_type(t: Token) -> bool {
-        use Keyword::*;
-        matches!(
-            t.kind,
-            TokenKind::Keyword(
-                Void | Char | Short | Int | Long | Signed | Unsigned | Bool | Struct | Enum | Const
-            )
-        )
-    }
-
     /// `primary_expr`
     fn primary(&mut self) -> PResult<Expr> {
         let t = self.peek();
@@ -440,11 +503,6 @@ impl<'a> Parser<'a> {
 
     fn paren(&mut self) -> PResult<Expr> {
         let open = self.bump();
-        if Self::starts_type(self.peek()) {
-            // `( type_name )` would be a cast or `sizeof (type)`; typedef names (identifiers) cannot be
-            // told apart from expressions until the symbol table exists (grammar ambiguity 1).
-            return Err(self.not_yet(open.span.merge(self.peek().span), "a cast", "EXPR-10", 15));
-        }
         let inner = self.expression()?;
         match self.eat(Punct::RParen) {
             Some(close) => Ok(Expr::new(

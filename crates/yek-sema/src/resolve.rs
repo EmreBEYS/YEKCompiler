@@ -23,27 +23,26 @@
 //!   function as a file-scope one, so it must not clash with a file-scope variable either.
 //!
 //! Types: every declared symbol gets the type its declaration spells. All declarations of one function or
-//! file-scope variable must agree on it (ISO C17 6.2.7p2, 6.7p4), and a `const` object is not modified.
+//! file-scope variable must agree on it (ISO C17 6.2.7p2, 6.7p4). Expressions are typed by
+//! [`crate::check`].
 //!
 //! Errors: `E0301` redefinition, `E0302` different kind of symbol, `E0303` local declared twice in one
 //! scope, `E0304` undeclared identifier, `E0305` invalid type specifiers, `E0306` object of type `void`,
-//! `E0307` initialized function, `E0308` function returning a function, `E0309` conflicting types,
-//! `E0310` modification of a `const` object.
+//! `E0307` initialized function, `E0308` function returning a function, `E0309` conflicting types.
 
 use std::collections::{HashMap, HashSet};
 
 use yek_ast::visit::{walk_block, walk_expr, walk_initializer, walk_specs, walk_stmt};
 use yek_ast::{
     DeclSpecs, Declaration, DeclaratorSuffix, Expr, ExprKind, ExternalDecl, ForInit, FunctionDef,
-    Ident, ParamDeclarator, ParamList, PointerLevel, Stmt, StmtKind, TranslationUnit, UnaryOp,
-    Visitor,
+    Ident, ParamDeclarator, ParamList, PointerLevel, Stmt, StmtKind, TranslationUnit, Visitor,
 };
 use yek_diagnostics::{Diagnostic, Span};
 
 use crate::symbol::{
     AlreadyDeclared, Namespace, ScopeId, ScopeKind, SymbolId, SymbolKind, SymbolTable,
 };
-use crate::types::{specs_type, FunctionType, QualType, Type, TypeTable};
+use crate::types::{specs_type, DataModel, FunctionType, QualType, Type, TypeId, TypeTable};
 
 /// Result of semantic analysis of one translation unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +58,12 @@ pub struct Analysis {
     pub types: TypeTable,
     /// The type of each symbol, as first declared. A symbol whose declaration has no valid type is absent.
     pub symbol_types: HashMap<SymbolId, QualType>,
+    /// The data model the file was analyzed for.
+    pub model: DataModel,
+    /// The type of each expression, and of each type name in a cast or `sizeof`, keyed by its span. Every
+    /// expression has a longer span than its operands, so spans are unique here too. Expressions with an
+    /// error are absent.
+    pub expr_types: HashMap<Span, TypeId>,
     /// Semantic errors in source order.
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -78,10 +83,16 @@ impl Analysis {
     pub fn type_of(&self, id: SymbolId) -> Option<QualType> {
         self.symbol_types.get(&id).copied()
     }
+
+    /// The type of the expression or type name written at `span`, unless it has an error. The type of an
+    /// expression is its type before any conversion that its context applies, without qualifiers.
+    pub fn expr_type(&self, span: Span) -> Option<TypeId> {
+        self.expr_types.get(&span).copied()
+    }
 }
 
 /// Declares, types and resolves every name of `unit`.
-pub(crate) fn resolve(unit: &TranslationUnit) -> Analysis {
+pub(crate) fn resolve(unit: &TranslationUnit, model: DataModel) -> Analysis {
     let mut r = Resolver {
         table: SymbolTable::with_file_span(unit.span),
         names: HashMap::new(),
@@ -93,13 +104,13 @@ pub(crate) fn resolve(unit: &TranslationUnit) -> Analysis {
         undeclared: HashSet::new(),
     };
     r.visit_unit(unit);
-    // a definition's name is checked after its parameters, which follow it in the source
-    r.diagnostics.sort_by_key(|d| d.span.start);
     Analysis {
         symbols: r.table,
         names: r.names,
         types: r.types,
         symbol_types: r.symbol_types,
+        model,
+        expr_types: HashMap::new(),
         diagnostics: r.diagnostics,
     }
 }
@@ -364,23 +375,6 @@ impl Resolver {
         ty.is_some_and(|q| *self.types.get(q.ty) == Type::Void)
     }
 
-    /// Reports `target` if it names a `const` object and is about to be modified. Only a plain name can
-    /// be an lvalue so far; other operands are checked by type checking (Sprint 00-15).
-    fn check_modifiable(&mut self, target: &Expr) {
-        let mut inner = target;
-        while let ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        let Some(&id) = self.names.get(&inner.span) else {
-            return;
-        };
-        if self.symbol_types.get(&id).is_some_and(|q| q.is_const) {
-            let sym = self.table.symbol(id);
-            let d = modifies_const(&sym.name, sym.kind, inner.span, sym.first_declaration());
-            self.diagnostics.push(d);
-        }
-    }
-
     /// Binds the identifier `name` used at `span`; `called` selects the wording of the error.
     fn use_name(&mut self, name: &str, span: Span, called: bool) {
         if let Some(id) = self.table.lookup(name, Namespace::Ordinary) {
@@ -483,14 +477,6 @@ impl Visitor for Resolver {
                 }
                 self.visit_expr(left);
                 right.into_iter().rev().for_each(|r| self.visit_expr(r));
-            }
-            ExprKind::Assign { lhs: target, .. }
-            | ExprKind::Unary {
-                op: UnaryOp::PreInc | UnaryOp::PreDec | UnaryOp::PostInc | UnaryOp::PostDec,
-                operand: target,
-            } => {
-                walk_expr(self, e);
-                self.check_modifiable(target);
             }
             _ => walk_expr(self, e),
         }
@@ -611,16 +597,4 @@ fn conflicting_types(name: &Ident, new: &Linked, old: &Linked, types: &TypeTable
     } else {
         d
     }
-}
-
-/// `E0310`: assignment, `++` or `--` on a `const` object.
-fn modifies_const(name: &str, kind: SymbolKind, span: Span, declared: Span) -> Diagnostic {
-    let what = match kind {
-        SymbolKind::Parameter => "parameter",
-        _ => "variable",
-    };
-    Diagnostic::error(format!("cannot modify const {what} `{name}`"), span)
-        .with_code("E0310")
-        .with_label("modified here")
-        .with_secondary(declared, "declared `const` here")
 }

@@ -1,5 +1,5 @@
 //! Type system tests (Sprint 00-14): specifiers, layout, constants, symbol types and the errors
-//! E0305..E0310. Inputs are parsed with the real parser.
+//! E0305..E0310 (E0310 is reported by the expression checker). Inputs are parsed with the real parser.
 
 use yek_ast::{IntLit, IntRadix};
 use yek_diagnostics::{render, RenderOptions, SourceFile};
@@ -13,7 +13,7 @@ use DataModel::{Llp64, Lp64};
 fn check(src: &str) -> Analysis {
     let r = yek_parser::parse_translation_unit(src);
     assert!(r.diagnostics.is_empty(), "{src:?}: {:?}", r.diagnostics);
-    analyze(&r.value.unwrap())
+    analyze(&r.value.unwrap(), DataModel::Lp64)
 }
 
 fn ok(src: &str) -> Analysis {

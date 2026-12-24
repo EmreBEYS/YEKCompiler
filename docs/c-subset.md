@@ -97,11 +97,11 @@ Scope: `IN` = in V1 (1.0.0), status `PLANNED` until implemented. `OUT` = not in 
 | EXPR-07 | Prefix and postfix `++` / `--` | IN | 07 | DONE |
 | EXPR-08 | Conditional `?:` and comma operator | IN | 07 | DONE |
 | EXPR-09 | Function call | IN | 11 | DONE |
-| EXPR-10 | Casts, `sizeof` (type and expression) | IN | 15 | PLANNED |
-| EXPR-11 | Integer promotions and usual arithmetic conversions (ISO 6.3.1) | IN | 15 | PLANNED |
+| EXPR-10 | Casts, `sizeof` (type and expression) | IN | 15 | DONE |
+| EXPR-11 | Integer promotions and usual arithmetic conversions (ISO 6.3.1) | IN | 15 | DONE |
 | EXPR-12 | `&` address-of, `*` dereference, subscript `[]`, pointer arithmetic | IN | 28 | PLANNED |
 | EXPR-13 | Member access `.` and `->` | IN | 29 | PLANNED |
-| EXPR-14 | Integer constant expressions (array sizes, enum values, `#if`) | IN | 15 | PLANNED |
+| EXPR-14 | Integer constant expressions (array sizes, enum values, `#if`) | IN | 15 | DONE |
 
 ### 2.6 Preprocessor
 | ID | Feature | Scope | Sprint | Status / reason |
@@ -133,6 +133,8 @@ They are choices, not claims about what any other compiler does.
 | Data model, Windows (x86-64, ARM64) | LLP64: `int` 32, `long` **32**, `long long` 64, pointer 64 |
 | `size_t`, `ptrdiff_t` | 64-bit (`unsigned long` on LP64, `unsigned long long` on LLP64) |
 | `_Bool` | 1 byte, values 0 or 1 |
+| Conversion of a value that does not fit a signed type | Wraps around (modulo 2^N) |
+| `>>` of a negative value | Arithmetic shift (the sign bit is copied) |
 | Signed overflow, shifts out of range, division by zero | Undefined; not diagnosed (except constant expressions, which are errors) |
 | Evaluation order of operands and arguments | Unspecified, as in ISO C; `&&`, `\|\|`, `?:`, `,` are sequenced |
 | Struct layout | Natural alignment per the target ABI (details in Sprint 29) |

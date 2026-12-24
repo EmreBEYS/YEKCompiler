@@ -9,10 +9,10 @@
 use yek_ast::{
     DeclSpecs, Declaration, Declarator, DeclaratorSuffix, ExternalDecl, FunctionDef, Ident,
     InitDeclarator, Initializer, InitializerKind, ParamDeclarator, ParamList, Parameter, Span,
-    Spanned, TypeQualifier, TypeSpecifier,
+    Spanned, TypeName, TypeQualifier, TypeSpecifier,
 };
 use yek_diagnostics::Diagnostic;
-use yek_lexer::{Keyword, Punct, TokenKind};
+use yek_lexer::{Keyword, Punct, Token, TokenKind};
 
 use crate::expr::{PResult, Parser, Reported};
 
@@ -23,9 +23,26 @@ impl Parser<'_> {
     ///
     /// Typedef names are identifiers and cannot be recognised here (grammar ambiguity 1).
     pub fn starts_declaration(&self) -> bool {
-        match self.peek().kind {
-            TokenKind::Keyword(k) => spec_keyword(k),
-            _ => false,
+        starts_specifiers(self.peek())
+    }
+
+    /// `type_name ::= specifier_qualifier_list [ abstract_declarator ]`: abstract declarators (pointers
+    /// and arrays) arrive in Sprint 28.
+    pub(crate) fn type_name(&mut self) -> PResult<TypeName> {
+        let specs = self.decl_specs()?;
+        let t = self.peek();
+        match t.kind {
+            TokenKind::Punct(Punct::Star) => {
+                Err(self.not_yet(t.span, "a pointer type", "TYPE-06", 28))
+            }
+            TokenKind::Punct(Punct::LBracket) => {
+                Err(self.not_yet(t.span, "an array type", "TYPE-07", 28))
+            }
+            _ => Ok(TypeName {
+                span: specs.span,
+                specs,
+                declarator: None,
+            }),
         }
     }
 
@@ -383,6 +400,11 @@ impl Parser<'_> {
 /// True for `name(params)` and nothing else: the shape a function definition's declarator must have.
 fn is_plain_function(d: &Declarator) -> bool {
     d.pointers.is_empty() && matches!(d.suffixes.as_slice(), [DeclaratorSuffix::Function(_)])
+}
+
+/// True if `t` can begin `declaration_specifiers` (see [`Parser::starts_declaration`]).
+pub(crate) fn starts_specifiers(t: Token) -> bool {
+    matches!(t.kind, TokenKind::Keyword(k) if spec_keyword(k))
 }
 
 /// True for keywords that can start `declaration_specifiers` (supported or rejected by the parser).

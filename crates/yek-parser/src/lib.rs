@@ -1,4 +1,6 @@
-//! Recursive-descent / precedence-climbing parser producing the AST. (Sprints 00-07..00-11)
+//! Recursive-descent / precedence-climbing parser producing the AST. (Sprints 00-07..00-11, 00-15)
+//!
+//! Sprint 00-15 adds casts and `sizeof` (EXPR-10).
 //!
 //! Sprint 00-11 adds the **function parser** (DECL-02, DECL-03, STMT-07, EXPR-09): calls, `return`,
 //! function declarators with parameter lists, function definitions and the file-level
@@ -17,8 +19,7 @@
 //! Sprint 00-07 implements the **expression parser** (EXPR-01 .. EXPR-08): identifiers, integer and
 //! character constants, string literals, parentheses, unary `+ - ! ~`, prefix and postfix `++ --`,
 //! all binary operators (precedence climbing, table in `docs/grammar.md`), `?:`, assignment and the
-//! comma operator. Forms that belong to later sprints (calls, subscripts, member access, `&`, `*`,
-//! casts, `sizeof`) are rejected with a clear "not supported yet" diagnostic.
+//! comma operator. Forms that belong to later sprints (subscripts, member access, `&`, `*`) are rejected with a clear "not supported yet" diagnostic.
 //!
 //! See `docs/parser.md` for the design and the error codes (`E02xx`).
 

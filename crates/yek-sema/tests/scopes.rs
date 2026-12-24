@@ -2,12 +2,12 @@
 //! duplicate locals (E0303) and undeclared names (E0304). Inputs are parsed with the real parser.
 
 use yek_diagnostics::{render, RenderOptions, SourceFile, Span};
-use yek_sema::{analyze, Analysis, ScopeKind, SymbolKind};
+use yek_sema::{analyze, Analysis, DataModel, ScopeKind, SymbolKind};
 
 fn check(src: &str) -> Analysis {
     let r = yek_parser::parse_translation_unit(src);
     assert!(r.diagnostics.is_empty(), "{src:?}: {:?}", r.diagnostics);
-    analyze(&r.value.unwrap())
+    analyze(&r.value.unwrap(), DataModel::Lp64)
 }
 
 fn ok(src: &str) -> Analysis {

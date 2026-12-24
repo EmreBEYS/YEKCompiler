@@ -1,17 +1,19 @@
 # Semantic analysis
 
 `yek-sema` turns the AST of [ast.md](ast.md) into symbol and type information (Sprints 00-12 .. 00-17).
-Done so far: the **symbol table** (00-12), **scope management** (00-13)
-and the **type system** (00-14). The crate depends on `yek-ast` and
+Done so far: the **symbol table** (00-12), **scope management** (00-13),
+the **type system** (00-14) and **type checking** (00-15). The crate depends on `yek-ast` and
 `yek-diagnostics` only; its tests also use `yek-parser` (a dev-dependency) to build input trees from real source.
 
 ## API
 | Item | Purpose |
 |---|---|
-| `analyze(&TranslationUnit) -> Analysis` | entry point called by the driver |
-| `Analysis { symbols, names, types, symbol_types, diagnostics }` | the table (filled as far as possible even with errors), the symbol of each identifier occurrence, the types, the type of each symbol, and the errors in source order |
+| `analyze(&TranslationUnit, DataModel) -> Analysis` | entry point called by the driver |
+| `Analysis { symbols, names, types, symbol_types, model, expr_types, diagnostics }` | the table (filled as far as possible even with errors), the symbol of each identifier occurrence, the types, the type of each symbol, the data model, the type of each expression, and the errors in source order |
 | `Analysis::symbol_at(span)` | the symbol named by the identifier written at `span` |
 | `Analysis::type_of(symbol)` | its `QualType`; `None` if its declaration has no valid type |
+| `Analysis::expr_type(span)` | the type of the expression, or of the type name in a cast or `sizeof`, written at `span` |
+| `Analysis::eval_constant(&Expr) -> Result<i128, ConstError>` | the value of an integer constant expression |
 | `TypeTable`, `TypeId`, `QualType`, `Type`, `FunctionType`, `IntType` | the types; see below |
 | `DataModel`, `int_literal_type(&IntLit, DataModel)` | integer sizes of a target; the type of an integer constant |
 | `SymbolTable` | symbols and the scope tree; see below |
@@ -88,7 +90,7 @@ name or use) to its symbol. Every identifier of a file has its own source text, 
   types; `int` and `long` differ even where both have 32 bits. Pointers and arrays arrive in Sprint 00-28, structs and
   enums in 00-29; until then the parser rejects them.
 - **Layout.** Sizes and value ranges take a `DataModel` argument (`Lp64`: Linux and macOS, `Llp64`: Windows; see
-  [c-subset.md](c-subset.md), section 3). Everything `analyze` checks today is the same in both models.
+  [c-subset.md](c-subset.md), section 3). The driver passes `DataModel::host()`.
 - **Function types.** Top-level qualifiers of parameters and of the return type are not part of the type
   (ISO C17 6.7.6.3p5, p15); the parameter's own symbol keeps its `const`. `()` means `(void)` (DECL-09), so
   `int f(); int f(int a) {...}` is E0309 with a note, although C17 accepts it.
@@ -103,8 +105,40 @@ name or use) to its symbol. Every identifier of a file has its own source text, 
 | `int f(int); long f(int);`, `int x; const int x;` | **E0309**, also when one of them is a block-scope prototype |
 | `const int x = 1; x = 2;`, `(x) += 1`, `x++` | **E0310** |
 
-After E0305, E0306 or E0308 the symbol has no type, and nothing that depends on it is reported. After E0309 it keeps
+E0310 is reported by type checking, below. After E0305, E0306 or E0308 the symbol has no type, and nothing that depends on it is reported. After E0309 it keeps
 its first type.
+
+## Type checking (Sprint 00-15)
+`check` runs after `resolve` and gives every expression a type, stored in `expr_types` by span (an expression always
+covers more text than its operands, so spans are unique). The stored type is the one *before* the conversions its
+context applies; lowering derives those from the operand types with the same functions:
+
+- `IntType::promoted`: integer promotion (ISO C17 6.3.1.1). Every type below `int` becomes `int`.
+- `IntType::common`: usual arithmetic conversions (6.3.1.8). `long + unsigned` is `long` on LP64 but `unsigned long` on
+  LLP64, where `long` cannot hold every `unsigned`.
+- `IntType::convert`: the value after a conversion.
+
+| Expression | Type |
+|---|---|
+| `+ - ~` | promoted operand |
+| `* / % + - & ^ \|` | common type |
+| `<< >>` | promoted **left** operand |
+| `! && \|\| < > <= >= == !=` | `int` |
+| `= += ...`, `++ --` | the object's type, without `const` |
+| `c ? a : b` | common type, or `void` if both are `void` |
+| `sizeof` | `size_t`: `unsigned long` (LP64), `unsigned long long` (LLP64) |
+| call | the return type |
+
+Any integer type converts implicitly to any other, so assignments, arguments and initializers only need *a value*.
+`void` is not one (E0313), nor is a function name, which would be a function pointer (E0314). Both may stand where the
+value is ignored: `v();`, `(void)f;`, `v(), 1`. An expression with an error has no type, and nothing is reported
+about the expressions around it.
+
+**Constant expressions** (EXPR-14). `eval_constant` accepts integer and character constants, `sizeof`, casts, and the
+operators other than assignment, `++`/`--`, calls and the comma. A `const` variable is not a constant. All operands must
+be constant, but only evaluated ones must be defined: `1 || 1 / 0` is 1, `1 || x` is an error. C17 6.6p3 would also
+allow the excluded operators in operands that are not evaluated; yekc does not. File-scope initializers must be
+constant (E0318), and undefined behaviour in them is E0319; elsewhere it is not diagnosed.
 
 ## Errors
 | Code | When |
@@ -119,10 +153,18 @@ its first type.
 | E0308 | a function returning a function |
 | E0309 | declarations that disagree on the type |
 | E0310 | modification of a `const` object |
+| E0311 | modification of something that is not an object |
+| E0312 | an integer constant that fits no type |
+| E0313 | a `void` expression used as a value |
+| E0314 | a function used as a value |
+| E0315 | a call of something that is not a function |
+| E0316 | the wrong number of arguments |
+| E0317 | `sizeof` of `void` or a function |
+| E0318 | a file-scope initializer that is not constant |
+| E0319 | undefined behaviour in a constant expression |
+| E0320 | a string literal (needs arrays, Sprint 00-28) |
 
 ## Not here (next sprints)
-- Type checking (00-15): types of expressions, conversions, lvalues (`1 = 2`), calls, integer constants that fit no
-  type, and choosing the `DataModel` from the target.
 - Function semantics (00-16): `return` types, `break` placement, unnamed parameters in a
   definition, `main`'s signature.
 - Tags, enumeration constants, `typedef`, linkage (`static`/`extern`) and typedef-name feedback to the parser (grammar
