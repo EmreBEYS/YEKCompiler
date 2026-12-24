@@ -21,6 +21,25 @@ pub enum DataModel {
     Llp64,
 }
 
+impl DataModel {
+    /// The model of the machine the compiler runs on, the only target until Sprint 00-25.
+    pub fn host() -> DataModel {
+        if cfg!(windows) {
+            DataModel::Llp64
+        } else {
+            DataModel::Lp64
+        }
+    }
+
+    /// The type of `sizeof`.
+    pub fn size_t(self) -> IntType {
+        match self {
+            DataModel::Lp64 => IntType::ULong,
+            DataModel::Llp64 => IntType::ULongLong,
+        }
+    }
+}
+
 /// An integer type (ISO C17 6.2.5), ordered as in C's lists: by rank, signed before unsigned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IntType {
@@ -96,6 +115,68 @@ impl IntType {
                 | IntType::Long
                 | IntType::LongLong
         )
+    }
+
+    /// Conversion rank (ISO C17 6.3.1.1p1): larger is higher.
+    fn rank(self) -> u8 {
+        match self {
+            IntType::Bool => 0,
+            IntType::Char | IntType::SChar | IntType::UChar => 1,
+            IntType::Short | IntType::UShort => 2,
+            IntType::Int | IntType::UInt => 3,
+            IntType::Long | IntType::ULong => 4,
+            IntType::LongLong | IntType::ULongLong => 5,
+        }
+    }
+
+    /// Integer promotion (ISO C17 6.3.1.1p2). Every type below `int` fits in `int`.
+    pub fn promoted(self) -> IntType {
+        if self.rank() < IntType::Int.rank() {
+            IntType::Int
+        } else {
+            self
+        }
+    }
+
+    /// The unsigned type of a promoted type.
+    fn to_unsigned(self) -> IntType {
+        match self {
+            IntType::Int => IntType::UInt,
+            IntType::Long => IntType::ULong,
+            IntType::LongLong => IntType::ULongLong,
+            other => other,
+        }
+    }
+
+    /// The common type of two operands: the usual arithmetic conversions (ISO C17 6.3.1.8).
+    pub fn common(self, other: IntType, model: DataModel) -> IntType {
+        let (a, b) = (self.promoted(), other.promoted());
+        if a.is_signed() == b.is_signed() {
+            return if a.rank() >= b.rank() { a } else { b };
+        }
+        let (signed, unsigned) = if a.is_signed() { (a, b) } else { (b, a) };
+        if unsigned.rank() >= signed.rank() {
+            unsigned
+        } else if signed.size(model) > unsigned.size(model) {
+            signed
+        } else {
+            signed.to_unsigned()
+        }
+    }
+
+    /// Converts a value to this type (ISO C17 6.3.1.2, 6.3.1.3). A value that does not fit a signed type
+    /// wraps around, which is this compiler's implementation-defined choice.
+    pub fn convert(self, value: i128, model: DataModel) -> i128 {
+        if self == IntType::Bool {
+            return i128::from(value != 0);
+        }
+        let modulus = 1 << (8 * self.size(model));
+        let wrapped = value.rem_euclid(modulus);
+        if wrapped > self.max_value(model) {
+            wrapped - modulus
+        } else {
+            wrapped
+        }
     }
 
     /// Size in bytes; also the alignment.
@@ -244,7 +325,8 @@ impl TypeTable {
         }
     }
 
-    fn display_type(&self, id: TypeId) -> String {
+    /// The C spelling of an unqualified type.
+    pub fn display_type(&self, id: TypeId) -> String {
         match self.get(id) {
             Type::Void => "void".to_owned(),
             Type::Int(i) => i.as_str().to_owned(),

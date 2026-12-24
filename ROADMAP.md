@@ -20,7 +20,7 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 12 | Symbol table | ACTIVE (awaiting approval) |
 | 13 | Scope management | ACTIVE (awaiting approval) |
 | 14 | Type system | ACTIVE (awaiting approval) |
-| 15 | Type checking | PLANNED |
+| 15 | Type checking | ACTIVE (awaiting approval) |
 | 16 | Function semantics | PLANNED |
 | 17 | Semantic diagnostics | PLANNED |
 | 18 | YEK IR | PLANNED |
@@ -245,3 +245,20 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [ ] CI verified on GitHub
 - [ ] Maintainer approval
 - Not in this sprint: types of expressions, conversions, lvalues, calls, choosing the data model from the target (Sprint 15); `return` types, `main`'s signature, unnamed parameters in a definition (Sprint 16); pointers and arrays (Sprint 28); `struct`, `enum`, `typedef`, storage classes (Sprint 29).
+
+## Sprint 00-15 acceptance criteria
+- [x] `yek-parser`: casts `(type)expr`, `sizeof expr`, `sizeof(type)` (EXPR-10); compound literals are E0208 (DECL-10); pointer and array type names still give E0202 (Sprint 28)
+- [x] `yek-sema::check`: the type of every expression, `Analysis::expr_types` / `expr_type(span)`
+- [x] Integer promotions and usual arithmetic conversions (EXPR-11): `IntType::promoted`, `common`, `convert`, for both data models
+- [x] `analyze` takes the `DataModel`; the driver passes `DataModel::host()`
+- [x] Checked: lvalues (E0310, E0311), constants that fit no type (E0312), `void` and functions used as values (E0313, E0314), callee and argument count (E0315, E0316), `sizeof` (E0317), controlling expressions and initializers
+- [x] `yek-sema::consteval` (EXPR-14): `Analysis::eval_constant`; file-scope initializers must be constant (E0318), undefined behaviour in them is an error (E0319)
+- [x] String literals are rejected until array types exist (E0320, Sprint 28)
+- [x] EXPR-10, EXPR-11, EXPR-14 marked DONE in [docs/c-subset.md](docs/c-subset.md) (front end only, as for the earlier rows)
+- [x] Codes E0208, E0311..E0320 registered in [docs/diagnostics.md](docs/diagnostics.md) (a test keeps the sema codes in sync)
+- [x] Tests: types of every expression form in both data models, properties of the conversions for all 144 type pairs, each error path, no follow-up errors, constant values and errors, pinned rendering, 2,000-operator chains; CLI test
+- [x] Documented: [docs/sema.md](docs/sema.md), [docs/parser.md](docs/parser.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- Not in this sprint: `return` against the function's type, `break`/`continue` placement, unnamed parameters in a definition, `main` (Sprint 16); warnings (Sprint 17); casts to typedef names (Sprint 29); constant expressions in array sizes, enumerators and `#if` (Sprints 28-30, which use `eval_constant` or the same rules).

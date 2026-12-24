@@ -89,7 +89,7 @@ fn check_inputs(inputs: &[String], err: &mut dyn std::io::Write) -> bool {
         sink.extend(parsed.diagnostics);
         // semantic analysis runs only on a tree without syntax errors (the parser returns no partial tree)
         if let Some(unit) = &parsed.value {
-            sink.extend(yek_sema::analyze(unit).diagnostics);
+            sink.extend(yek_sema::analyze(unit, yek_sema::DataModel::host()).diagnostics);
         }
         if sink.has_errors() {
             failed = true;

@@ -276,11 +276,10 @@ fn later_sprint_constructs_say_so() {
         ("a->b", "EXPR-13"),
         ("&a", "EXPR-12"),
         ("*p", "EXPR-12"),
-        ("sizeof a", "EXPR-10"),
-        ("sizeof(int)", "EXPR-10"),
-        ("(int)x", "EXPR-10"),
-        ("(unsigned long)x", "EXPR-10"),
-        ("(struct s *)p", "EXPR-10"),
+        ("(int *)p", "TYPE-06"),
+        ("sizeof(char[3])", "TYPE-07"),
+        ("(struct s *)p", "TYPE-08"),
+        ("sizeof(enum e)", "TYPE-09"),
         ("\"a\" \"b\"", "LEX-06"),
     ] {
         let (code, msg) = err(src);
@@ -483,4 +482,75 @@ fn deeply_nested_calls() {
     assert!(parse_expression(&src).is_ok());
     let src = format!("f{}", "()".repeat(500));
     assert!(parse_expression(&src).is_ok());
+}
+
+// ---- casts and sizeof (Sprint 00-15) ------------------------------------------------------------
+
+#[test]
+fn casts_and_sizeof() {
+    let dump = |src: &str| {
+        let r = parse_expression(src);
+        assert!(r.is_ok(), "{src}: {:?}", r.diagnostics);
+        yek_ast::dump::dump_expr(&r.value.unwrap())
+    };
+    // a cast binds tighter than any binary operator and nests to the right
+    for (src, want) in [
+        ("(int)a + b", "(+ (cast [int] (id a)) (id b))"),
+        ("(int)(char)a", "(cast [int] (cast [char] (id a)))"),
+        ("-(int)a", "(u- (cast [int] (id a)))"),
+        ("(int)-a", "(cast [int] (u- (id a)))"),
+        ("sizeof a", "(sizeof (id a))"),
+        ("sizeof(int)", "(sizeof-type [int])"),
+        ("sizeof sizeof a", "(sizeof (sizeof (id a)))"),
+        ("sizeof(int) * 2", "(* (sizeof-type [int]) (int 2))"),
+        ("sizeof a * 2", "(* (sizeof (id a)) (int 2))"),
+    ] {
+        assert_eq!(dump(src), want, "{src}");
+    }
+    // `sizeof (x)` is an expression, and the postfix operators belong to its operand
+    let e = parse_expression("sizeof(a)++").value.unwrap();
+    let ExprKind::SizeofExpr(inner) = &e.kind else {
+        panic!("{e:?}")
+    };
+    assert!(matches!(inner.kind, ExprKind::Unary { .. }));
+}
+
+#[test]
+fn cast_and_sizeof_spans() {
+    let src = " (char) x + sizeof ( int ) ";
+    let e = parse_expression(src).value.unwrap();
+    let ExprKind::Binary { lhs, rhs, .. } = &e.kind else {
+        panic!("{e:?}")
+    };
+    assert_eq!(lhs.span.slice(src), Some("(char) x"));
+    assert_eq!(rhs.span.slice(src), Some("sizeof ( int )"));
+    let ExprKind::SizeofType(t) = &rhs.kind else {
+        panic!("{rhs:?}")
+    };
+    assert_eq!(t.span.slice(src), Some("int"));
+}
+
+#[test]
+fn cast_and_sizeof_errors() {
+    for (src, code, part) in [
+        ("(int x", "E0201", "`)` after the type name"),
+        ("(int)", "E0201", "expected an expression"),
+        ("sizeof", "E0201", "expected an expression"),
+        ("sizeof(int", "E0201", "`)` after the type name"),
+        // `sizeof (int)` is complete, so a cast operand cannot follow
+        ("sizeof(int)a", "E0201", "expected end of expression"),
+        // the operand of `++` is a unary expression, not a cast
+        ("++(int)a", "E0201", "found `int`"),
+        // a cast is not a unary expression, so it is never the left side of `=`
+        ("(int)a = 1", "E0203", "left-hand side"),
+        ("(const)a", "E0206", "no type specifier"),
+        ("(float)a", "E0205", "TYPE-11"),
+        ("sizeof(volatile int)", "E0205", "TYPE-16"),
+        ("(int){1}", "E0208", "DECL-10"),
+        ("sizeof(int){1}", "E0208", "DECL-10"),
+    ] {
+        let (got, msg) = err(src);
+        assert_eq!(got, code, "{src}: {msg}");
+        assert!(msg.contains(part), "{src}: {msg}");
+    }
 }

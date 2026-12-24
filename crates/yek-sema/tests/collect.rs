@@ -6,7 +6,7 @@ use yek_ast::{
     TranslationUnit, TypeSpecifier,
 };
 use yek_diagnostics::{render, RenderOptions, SourceFile, Span};
-use yek_sema::{analyze, Analysis, Namespace, ScopeId, SymbolKind};
+use yek_sema::{analyze, Analysis, DataModel, Namespace, ScopeId, SymbolKind};
 
 fn parse(src: &str) -> TranslationUnit {
     let r = yek_parser::parse_translation_unit(src);
@@ -15,13 +15,13 @@ fn parse(src: &str) -> TranslationUnit {
 }
 
 fn ok(src: &str) -> Analysis {
-    let a = analyze(&parse(src));
+    let a = analyze(&parse(src), DataModel::Lp64);
     assert!(a.is_ok(), "{src:?}: {:?}", a.diagnostics);
     a
 }
 
 fn codes(src: &str) -> Vec<&'static str> {
-    let a = analyze(&parse(src));
+    let a = analyze(&parse(src), DataModel::Lp64);
     a.diagnostics.iter().map(|d| d.code.unwrap()).collect()
 }
 
@@ -149,7 +149,7 @@ fn recursion_and_mutual_recursion_declare_cleanly() {
 #[test]
 fn second_function_body_is_a_redefinition() {
     let src = "int f(void) { return 0; }\nint f(void) { return 1; }\n";
-    let a = analyze(&parse(src));
+    let a = analyze(&parse(src), DataModel::Lp64);
     assert_eq!(a.diagnostics.len(), 1);
     let d = &a.diagnostics[0];
     assert_eq!(d.code, Some("E0301"));
@@ -171,7 +171,7 @@ fn second_function_body_is_a_redefinition() {
 #[test]
 fn second_initializer_is_a_redefinition() {
     let src = "int x = 1;\nint x = 2;";
-    let a = analyze(&parse(src));
+    let a = analyze(&parse(src), DataModel::Lp64);
     assert_eq!(codes(src), ["E0301"]);
     assert_eq!(a.diagnostics[0].message, "redefinition of variable `x`");
     assert_eq!(a.diagnostics[0].span, Span::new(15, 16));
@@ -181,7 +181,7 @@ fn second_initializer_is_a_redefinition() {
 #[test]
 fn every_extra_definition_is_reported_against_the_first() {
     let src = "int f(void) { return 0; } int f(void) { return 1; } int f(void) { return 2; }";
-    let a = analyze(&parse(src));
+    let a = analyze(&parse(src), DataModel::Lp64);
     assert_eq!(codes(src), ["E0301", "E0301"]);
     for d in &a.diagnostics {
         assert_eq!(d.secondary[0].span, Span::new(4, 5));
@@ -193,7 +193,7 @@ fn every_extra_definition_is_reported_against_the_first() {
 #[test]
 fn variable_then_function_is_a_kind_conflict() {
     let src = "int x;\nint x(void);";
-    let a = analyze(&parse(src));
+    let a = analyze(&parse(src), DataModel::Lp64);
     assert_eq!(codes(src), ["E0302"]);
     let d = &a.diagnostics[0];
     assert_eq!(d.message, "`x` redeclared as a different kind of symbol");
@@ -214,7 +214,10 @@ fn function_then_variable_is_a_kind_conflict() {
     ] {
         assert_eq!(codes(src), ["E0302"], "{src}");
     }
-    let a = analyze(&parse("int main(void) { return 0; }\nint main;"));
+    let a = analyze(
+        &parse("int main(void) { return 0; }\nint main;"),
+        DataModel::Lp64,
+    );
     assert_eq!(
         a.diagnostics[0].label.as_deref(),
         Some("declared here as a variable")
@@ -228,7 +231,7 @@ fn function_then_variable_is_a_kind_conflict() {
 #[test]
 fn conflicts_point_at_the_first_declaration() {
     let src = "int f(void);\nint f(void) { return 0; }\nint f;";
-    let a = analyze(&parse(src));
+    let a = analyze(&parse(src), DataModel::Lp64);
     assert_eq!(codes(src), ["E0302"]);
     assert_eq!(a.diagnostics[0].secondary[0].span, Span::new(4, 5));
 }
@@ -236,7 +239,7 @@ fn conflicts_point_at_the_first_declaration() {
 #[test]
 fn several_errors_are_reported_in_source_order() {
     let src = "int a = 1; int a = 2; int b; int b(void); int c(void) { return 0; } int c(void) { return 1; }";
-    let a = analyze(&parse(src));
+    let a = analyze(&parse(src), DataModel::Lp64);
     assert_eq!(codes(src), ["E0301", "E0302", "E0301"]);
     let starts: Vec<_> = a.diagnostics.iter().map(|d| d.span.start).collect();
     let mut sorted = starts.clone();
@@ -255,7 +258,7 @@ fn locals_and_parameters_do_not_clash_with_file_scope() {
 #[test]
 fn rendered_diagnostic_is_pinned() {
     let src = "int f(void) { return 0; }\nint f(void) { return 1; }\n";
-    let a = analyze(&parse(src));
+    let a = analyze(&parse(src), DataModel::Lp64);
     let file = SourceFile::new("main.c", src);
     assert_eq!(
         render(&a.diagnostics[0], &file, &RenderOptions::default()),
@@ -268,7 +271,7 @@ fn rendered_diagnostic_is_pinned() {
          |     ^ redefined here\n\n"
     );
     let src = "int x = 0;\nint x(void);\n";
-    let a = analyze(&parse(src));
+    let a = analyze(&parse(src), DataModel::Lp64);
     let file = SourceFile::new("main.c", src);
     assert_eq!(
         render(&a.diagnostics[0], &file, &RenderOptions::default()),
@@ -331,7 +334,7 @@ fn typedef_names_are_ordinary_symbols() {
         ],
         span: Span::new(0, 30),
     };
-    let a = analyze(&unit);
+    let a = analyze(&unit, DataModel::Lp64);
     // repeating a typedef is allowed (C11); then a variable named T conflicts
     let codes: Vec<_> = a.diagnostics.iter().map(|d| d.code.unwrap()).collect();
     assert_eq!(codes, ["E0302"]);
@@ -422,9 +425,8 @@ fn sema_codes_are_documented() {
         "/../../docs/diagnostics.md"
     ))
     .unwrap();
-    for code in [
-        "E0301", "E0302", "E0303", "E0304", "E0305", "E0306", "E0307", "E0308", "E0309", "E0310",
-    ] {
+    for n in 301..=320 {
+        let code = format!("E0{n}");
         assert!(
             doc.contains(&format!("| {code} | sema |")),
             "{code} missing from docs/diagnostics.md"
