@@ -18,7 +18,7 @@ Status legend: DONE (verified), ACTIVE, PLANNED.
 | 10 | Loop parser | ACTIVE (awaiting approval) |
 | 11 | Function parser | ACTIVE (awaiting approval) |
 | 12 | Symbol table | ACTIVE (awaiting approval) |
-| 13 | Scope management | PLANNED |
+| 13 | Scope management | ACTIVE (awaiting approval) |
 | 14 | Type system | PLANNED |
 | 15 | Type checking | PLANNED |
 | 16 | Function semantics | PLANNED |
@@ -213,3 +213,18 @@ freestanding C, linker prototype, C compliance testing, GCC/Clang benchmarks, V3
 - [ ] Maintainer approval
 - No `docs/c-subset.md` row changes status: the symbol table is infrastructure; feature rows become DONE when they work end to end.
 - Not in this sprint: block, parameter and `for` scopes and resolving identifiers in expressions (undeclared names, duplicate parameters and locals: Sprint 13), types and checking that declarations agree on them (Sprints 14-16), tags and enumeration constants (Sprint 29), typedef-name feedback into the parser (grammar ambiguity 1; needs block scopes, Sprint 13 at the earliest), linkage (`static`/`extern`, Sprint 29).
+
+## Sprint 00-13 acceptance criteria
+- [x] `yek-sema::resolve` replaces the file-scope-only pass (`collect_file_scope` is gone; `analyze` is the entry point): one walk in source order declares every name and binds every identifier in an expression
+- [x] Scopes opened: `Function` (parameters and the outermost body block share it), `Prototype`, `Block`, `For` (only when the first clause is a declaration)
+- [x] A name is visible from the end of its declarator (`int x = x;` is the new `x`); inner declarations shadow outer ones; functions must be declared before they are called
+- [x] A local or parameter declared twice in one scope is E0303; an undeclared name is E0304, reported once per name in each function; local variable vs local prototype, and block-scope prototype vs file-scope variable (in either order), are E0302
+- [x] `Analysis::names` / `symbol_at`: identifier span -> `SymbolId`, for declarations and uses
+- [x] Codes E0303, E0304 registered in [docs/diagnostics.md](docs/diagnostics.md) (a test keeps them in sync)
+- [x] Tests: pinned scope tree, shadowing, visibility, every statement and expression position, each error path, pinned rendering, a 2,000-operator chain, a seeded model check of 500 random programs; CLI test
+- [x] Documented: [docs/sema.md](docs/sema.md)
+- [x] Verified locally: fmt, clippy, tests
+- [ ] CI verified on GitHub
+- [ ] Maintainer approval
+- No `docs/c-subset.md` row changes status: scope management is infrastructure.
+- Not in this sprint: types (Sprint 14), unnamed parameters in a definition and `break`/`return` placement (Sprint 16), tags and enumeration constants (Sprint 29), typedef-name feedback into the parser (moved to Sprint 29: `typedef` does not parse before then), linkage (Sprint 29).

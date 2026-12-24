@@ -1,4 +1,4 @@
-//! File-scope pass tests (Sprint 00-12): functions, prototypes, file-scope variables, redefinitions
+//! File-scope declaration tests (Sprint 00-12): functions, prototypes, file-scope variables, redefinitions
 //! (E0301) and kind conflicts (E0302). Inputs are parsed with the real parser.
 
 use yek_ast::{
@@ -6,7 +6,7 @@ use yek_ast::{
     TranslationUnit, TypeSpecifier,
 };
 use yek_diagnostics::{render, RenderOptions, SourceFile, Span};
-use yek_sema::{analyze, collect_file_scope, Analysis, Namespace, ScopeId, SymbolKind};
+use yek_sema::{analyze, Analysis, Namespace, ScopeId, SymbolKind};
 
 fn parse(src: &str) -> TranslationUnit {
     let r = yek_parser::parse_translation_unit(src);
@@ -46,10 +46,12 @@ fn empty_file_has_an_empty_file_scope() {
 fn functions_and_variables_are_entered_in_order() {
     let src = "int g = 1;\nint f(int a);\nint main(void) { return f(g); }\nlong h, k = 2;\n";
     let a = ok(src);
-    let names: Vec<_> = a
+    let file = a.symbols.scope(ScopeId::FILE);
+    let names: Vec<_> = file
         .symbols
-        .symbols()
-        .map(|(_, s)| (s.name.as_str(), s.kind))
+        .iter()
+        .map(|id| a.symbols.symbol(*id))
+        .map(|s| (s.name.as_str(), s.kind))
         .collect();
     assert_eq!(
         names,
@@ -61,16 +63,9 @@ fn functions_and_variables_are_entered_in_order() {
             ("k", SymbolKind::Variable),
         ]
     );
-    // every symbol lives in the file scope; nothing inside bodies or parameter lists is entered yet
-    for (_, s) in a.symbols.symbols() {
-        assert_eq!(s.scope, ScopeId::FILE);
-    }
+    // a parameter name is not visible in the file scope
     assert_eq!(a.symbols.lookup("a", Namespace::Ordinary), None);
-    assert_eq!(a.symbols.scopes().len(), 1);
-    assert_eq!(
-        a.symbols.scope(ScopeId::FILE).span,
-        Span::new(0, src.len() as u32)
-    );
+    assert_eq!(file.span, Span::new(0, src.len() as u32));
 }
 
 #[test]
@@ -252,8 +247,7 @@ fn several_errors_are_reported_in_source_order() {
 }
 
 #[test]
-fn locals_and_parameters_do_not_clash_with_file_scope_yet() {
-    // block and parameter scopes arrive in Sprint 00-13; these are legal C anyway (shadowing)
+fn locals_and_parameters_do_not_clash_with_file_scope() {
     ok("int x; int f(int x) { int f = x; return f; }");
     ok("int a(int b); int b(int a);");
 }
@@ -337,7 +331,7 @@ fn typedef_names_are_ordinary_symbols() {
         ],
         span: Span::new(0, 30),
     };
-    let a = collect_file_scope(&unit);
+    let a = analyze(&unit);
     // repeating a typedef is allowed (C11); then a variable named T conflicts
     let codes: Vec<_> = a.diagnostics.iter().map(|d| d.code.unwrap()).collect();
     assert_eq!(codes, ["E0302"]);
@@ -362,11 +356,12 @@ fn many_functions() {
         ));
     }
     let a = ok(&src);
-    assert_eq!(a.symbols.len(), 1_000);
-    assert!(a
-        .symbols
-        .symbols()
-        .all(|(_, s)| s.is_defined() && s.declarations.len() == 2));
+    let file = &a.symbols.scope(ScopeId::FILE).symbols;
+    assert_eq!(file.len(), 1_000);
+    assert!(file
+        .iter()
+        .map(|id| a.symbols.symbol(*id))
+        .all(|s| s.is_defined() && s.declarations.len() == 2));
 }
 
 /// Seeded random files built from a few names: the pass must agree with a simple model of the rules.
@@ -427,7 +422,7 @@ fn sema_codes_are_documented() {
         "/../../docs/diagnostics.md"
     ))
     .unwrap();
-    for code in ["E0301", "E0302"] {
+    for code in ["E0301", "E0302", "E0303", "E0304"] {
         assert!(
             doc.contains(&format!("| {code} | sema |")),
             "{code} missing from docs/diagnostics.md"

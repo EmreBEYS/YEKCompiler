@@ -37,7 +37,7 @@ error: aborting due to 1 error (main.c)
 
 ## Driver behaviour (`yekc`)
 For each input file `yekc` reads the text, lexes and parses it, runs semantic analysis on a file without syntax
-errors (Sprint 00-12: the file-scope symbol pass), and prints every diagnostic to **stderr**; then a summary line.
+errors (names and scopes so far, Sprint 00-13), and prints every diagnostic to **stderr**; then a summary line.
 Exit codes: `0` success, `1` input had errors or could not be read, `2` usage error, `3` valid input but
 compilation is not implemented yet (this changes as the pipeline grows). Unreadable or non-UTF-8 files report
 `yekc: error: cannot read '<path>': <reason>` and exit `1`.
@@ -73,6 +73,8 @@ Warnings will use `W` with the same ranges.
 | E0207 | parser | statement form outside the C subset (`switch`, `case`, `default`, `goto`, labels; message names the `docs/c-subset.md` row) |
 | E0301 | sema | redefinition: a second function body or a second initialized declaration of a file-scope variable (secondary label on the first definition) |
 | E0302 | sema | a name redeclared as a different kind of symbol (function vs variable vs typedef name; secondary label on the first declaration) |
+| E0303 | sema | a local variable or parameter declared twice in one scope (secondary label on the first declaration) |
+| E0304 | sema | use of an identifier, or call to a function, with no visible declaration |
 
 The test `lexer_codes_are_documented` in `crates/yek-lexer/tests/lexer.rs` fails if a lexer code is missing here.
 

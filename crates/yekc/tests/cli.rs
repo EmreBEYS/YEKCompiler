@@ -199,3 +199,31 @@ int main(void) { return sq(g); }
         String::from_utf8_lossy(&o.stderr)
     );
 }
+
+#[test]
+fn scope_errors_are_rendered_and_exit_one() {
+    let f = temp_c(
+        "scopes.c",
+        "int main(void) {
+    int x = 1;
+    int x = 2;
+    return x + y;
+}
+",
+    );
+    let path = f.to_str().unwrap();
+    let o = yekc(&[path]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(
+        err.contains("error[E0303]: `x` is already declared in this scope"),
+        "{err}"
+    );
+    assert!(err.contains(&format!("{path}:3:9")), "{err}");
+    assert!(
+        err.contains("error[E0304]: use of undeclared identifier `y`"),
+        "{err}"
+    );
+    assert!(err.contains(&format!("{path}:4:16")), "{err}");
+    assert!(err.contains("aborting due to 2 errors"), "{err}");
+}
